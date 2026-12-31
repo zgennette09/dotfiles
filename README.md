@@ -128,3 +128,32 @@ On this host, the existing SSH service is already enabled. From the repository:
 The SSH key is generated locally under `~/.ssh`, never stored in Git. Existing
 local Desktop conversations remain on their original private server. Desktop
 remote projects may have different local-app tool availability.
+
+### Native Caelestia Agents tab and bar
+
+Caelestia 2.7 does not yet expose a usable public dashboard/bar plugin API.
+The integration generates a user-level Quickshell override from the installed
+Caelestia package, adding only the Agents tab and its bar indicator. The system
+package and your Caelestia theme configuration remain untouched. Source QML
+and the overlay builder are versioned; the generated overlay is not.
+
+- Click the agent-tree icon on the vertical bar, or open the dashboard's
+  **Agents** tab.
+- The colored count shows verified running agents, an exclamation count
+  indicates agents needing approval/input, and a tilde count indicates
+  recorded activity without authoritative live status.
+- Sessions expand into their observed child agents. Click a row to open its
+  full orchestration graph. The tab includes subscription usage and an overview
+  shortcut.
+- `caelestia shell ipc agents open` opens the tab on the active monitor;
+  `caelestia shell ipc agents status` returns the compact indicator status.
+
+A single shell-owned Python process refreshes agent metadata about every four
+seconds, with quota caching and no model calls or background app-server startup.
+The QML uses Caelestia's existing palette, type, spacing and radius tokens.
+
+The standard installer also generates the overlay. After a Caelestia package
+update, regenerate it with `python3 desktop/caelestia_overlay.py install`
+from the repository (the generator refuses incompatible upstream changes or
+unmanaged local edits), then restart Caelestia. To restore stock Caelestia, stop
+the shell, run `python3 desktop/caelestia_overlay.py uninstall`, then start it.

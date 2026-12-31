@@ -53,6 +53,8 @@ def install_bindings(home=HOME):
 
 
 def uninstall(home=HOME):
+    from caelestia_overlay import uninstall as uninstall_overlay
+    uninstall_overlay(target=home / ".config/quickshell/caelestia")
     unit = home / ".config/systemd/user/agent-desktop-crashes.service"
     if unit.is_symlink() and unit.resolve() == ROOT / "systemd/agent-desktop-crashes.service":
         subprocess.run(["systemctl", "--user", "disable", "--now", unit.name], check=True)
@@ -73,6 +75,8 @@ def install():
     for source, target in managed_links():
         link(source, target)
     install_bindings()
+    from caelestia_overlay import install as install_overlay
+    install_overlay()
 
 
 if __name__ == "__main__":

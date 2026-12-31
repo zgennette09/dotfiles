@@ -23,7 +23,7 @@ def start_monitored(sessions=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard", "orchestration", "bridge-status", "monitored-client", "monitored-sessions"])
+    parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard", "orchestration", "bridge-status", "monitored-client", "monitored-sessions", "shell-status"])
     parser.add_argument("--session", help="Select an orchestration root session")
     parser.add_argument("--pid", help="Numeric PID for a recent crash")
     args = parser.parse_args()
@@ -34,6 +34,9 @@ def main():
         import json
         from bridge import read_bridge
         print(json.dumps(read_bridge(), indent=2))
+    elif args.command == "shell-status":
+        from shell_status import stream
+        return stream()
     elif args.command == "watch-crashes":
         from diagnostics import watch
         return watch()
@@ -41,7 +44,7 @@ def main():
         from dashboard import main as dashboard_main
         if args.session:
             import re
-            if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", args.session):
+            if not re.fullmatch(r"(?:[A-Za-z0-9_-]{1,100}|bridge:[0-9a-f]{16})", args.session):
                 parser.error("Invalid session identifier")
         return dashboard_main(args.command, args.session)
     elif args.command in ("monitored-client", "monitored-sessions"):

@@ -276,7 +276,7 @@ def main(view="dashboard", session=None):
                 request = bytes(socket.readAll()).decode(errors="replace").strip()
                 requested_view, _, requested_session = request.partition(":")
                 if requested_view in ("dashboard", "orchestration"):
-                    selected = requested_session if re.fullmatch(r"[A-Za-z0-9_-]{1,100}", requested_session) else None
+                    selected = requested_session if re.fullmatch(r"(?:[A-Za-z0-9_-]{1,100}|bridge:[0-9a-f]{16})", requested_session) else None
                     window.show_view(requested_view, selected)
                 socket.disconnectFromServer()
 

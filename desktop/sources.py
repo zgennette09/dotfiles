@@ -226,7 +226,7 @@ def quota_rows(result):
     return rows
 
 
-def collect(include_quota=True):
+def collect(include_quota=True, allow_quota_fallback=True):
     global _quota_cache
     errors = []
     history_unavailable = False
@@ -246,7 +246,7 @@ def collect(include_quota=True):
         errors.append("Shared Codex daemon unavailable; showing recorded activity")
     if include_quota and quota_stale:
         quota = snapshot.get("quota") if snapshot else None
-        if quota is None:
+        if quota is None and allow_quota_fallback:
             quota = stdio_requests([{"id": 2, "method": "account/rateLimits/read"}],
                                    timeout=8).get(2)
         if quota is not None:
