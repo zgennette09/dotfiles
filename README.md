@@ -18,3 +18,13 @@ The repository tracks desktop configuration and future integration source code. 
 - Muse and agent bridge integration
 
 Voice dictation is deferred.
+
+## Development and installation
+
+The integration is provided by the repository's `bin/agent-desktop` launcher. Run
+`python3 desktop/install.py` from the repository to install managed links and the
+Hyprland user binding block. The installer preserves pre-existing agent instruction
+files and unmanaged custom bindings. Reload Hyprland after installation.
+
+- Super + grave: persistent Codex terminal in the dedicated agent workspace.
+- Super + Ctrl + A: open the built-in Codex session browser.

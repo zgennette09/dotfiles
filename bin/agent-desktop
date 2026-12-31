@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo="$(dirname "$(dirname "$(readlink -f "$0")")")"
+exec python3 "$repo/desktop/cli.py" "$@"
