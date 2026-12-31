@@ -25,7 +25,7 @@ def read_codex(state_path=None, history_path=None):
     history_path = history_path or CODEX_HOME / "thread_history_1.sqlite"
     with connect(state_path) as state:
         rows = state.execute(
-            """SELECT id, name, title, cwd, agent_role, agent_nickname, updated_at,
+            """SELECT id, name, title, cwd, agent_role, agent_nickname, agent_path, updated_at,
                       created_at, attached_thread_parent_id
                FROM threads WHERE archived=0
                ORDER BY updated_at DESC LIMIT ?""", (THREAD_LIMIT,)).fetchall()
@@ -50,7 +50,7 @@ def read_codex(state_path=None, history_path=None):
         with connect(state_path) as state:
             for thread_id in sorted(missing)[:THREAD_LIMIT]:
                 row = state.execute(
-                    """SELECT id, name, title, cwd, agent_role, agent_nickname, updated_at,
+                    """SELECT id, name, title, cwd, agent_role, agent_nickname, agent_path, updated_at,
                               created_at, attached_thread_parent_id FROM threads WHERE id=?""",
                     (thread_id,)).fetchone()
                 if row:
@@ -65,19 +65,41 @@ def read_codex(state_path=None, history_path=None):
                 row["turn"] = dict(turn) if turn else None
     except (OSError, sqlite3.Error):
         pass
+    swarm_events = {}
+    try:
+        with connect(history_path) as history:
+            for parent in set(parents.values()) & by_id.keys():
+                swarm_events[parent] = read_swarm_events(history, parent)
+    except (OSError, sqlite3.Error):
+        pass
+    latest = {}
+    for events in swarm_events.values():
+        for event in events:
+            child = event["child"]
+            if event["kind"] in ("started", "completed") and child not in latest:
+                latest[child] = event
     tasks = []
     for row in by_id.values():
         turn = row.get("turn") or {}
         raw_status = turn.get("status")
         status = {"completed": "Completed", "interrupted": "Interrupted",
                   "failed": "Failed", "inProgress": "Unverified active"}.get(raw_status, "Unknown")
+        event = latest.get(row["id"])
+        if (event and event["kind"] == "completed" and status in ("Unknown", "Unverified active")
+                and event["timestamp"] >= (turn.get("started_at") or 0)):
+            status = "Completed"
+        agent_path = row.get("agent_path") or ""
+        path_name = agent_path.rsplit("/", 1)[-1].replace("_", " ").strip()
+        title = row["name"] or row["title"]
+        if row["id"] in parents and (not title or title == "Untitled session"):
+            title = path_name.capitalize() or row["agent_nickname"]
         tasks.append({
             "id": row["id"], "parent": parents.get(row["id"]),
-            "source": "Codex", "title": row["name"] or row["title"] or "Untitled session",
+            "source": "Codex", "title": title or "Untitled session", "agent_path": agent_path,
             "role": row["agent_role"] or row["agent_nickname"] or "Session",
             "cwd": row["cwd"] or "", "status": status,
             "updated": row["updated_at"], "started": row["created_at"],
-            "turn": turn,
+            "turn": turn, "swarm_events": swarm_events.get(row["id"], []),
         })
     return tasks
 
@@ -178,10 +200,12 @@ def quota_rows(result):
 def collect(include_quota=True):
     global _quota_cache
     errors = []
+    history_unavailable = False
     try:
         tasks = read_codex()
     except (OSError, sqlite3.Error) as exc:
         tasks = []
+        history_unavailable = True
         errors.append(f"Codex local history unavailable ({type(exc).__name__})")
     requests = [{"id": 1, "method": "thread/list", "params": {
         "limit": THREAD_LIMIT, "useStateDbOnly": True,
@@ -209,7 +233,28 @@ def collect(include_quota=True):
     tasks = attach_bridge(tasks, read_bridge())
     return {"tasks": tasks, "muse_events": read_muse_events(), "quota": _quota_cache[1],
             "quota_available": _quota_cache[2], "live": 1 in results,
-            "errors": errors, "updated": time.time()}
+            "errors": errors, "history_unavailable": history_unavailable, "updated": time.time()}
+
+
+def read_swarm_events(history, thread_id):
+    """Read actual Codex subagent lifecycle events; no inference from chat text."""
+    rows = history.execute(
+        """SELECT created_at_ms, item_json FROM thread_items
+           WHERE thread_id=? AND item_type='subAgentActivity'
+           ORDER BY rollout_ordinal DESC LIMIT 100""", (thread_id,)).fetchall()
+    events = []
+    for row in rows:
+        try:
+            event = json.loads(row["item_json"])
+            kind = event.get("kind")
+            child = event.get("agentThreadId")
+            if kind not in ("started", "interacted", "completed") or not isinstance(child, str):
+                continue
+            events.append({"timestamp": (row["created_at_ms"] or 0) / 1000,
+                           "kind": kind, "child": child})
+        except (ValueError, AttributeError, TypeError):
+            continue
+    return events
 
 
 def read_activity(thread_id, history_path=None):
@@ -220,15 +265,21 @@ def read_activity(thread_id, history_path=None):
             items = history.execute(
                 """SELECT item_type, created_at_ms, item_json FROM thread_items
                    WHERE thread_id=? AND item_type IN ('fileChange','commandExecution',
-                   'mcpToolCall','webSearch','collabAgentToolCall','agentMessage')
+                   'mcpToolCall','webSearch','collabAgentToolCall','subAgentActivity','agentMessage')
                    ORDER BY rollout_ordinal DESC LIMIT 25""", (thread_id,)).fetchall()
     except (OSError, sqlite3.Error):
         return [], []
     activities = []
     changed = []
     for item in items:
-        activities.append((item["created_at_ms"] / 1000 if item["created_at_ms"] else None,
-                           item["item_type"]))
+        kind = item["item_type"]
+        if kind == "subAgentActivity":
+            try:
+                event = json.loads(item["item_json"])
+                kind = "Subagent " + str(event.get("kind", "activity"))
+            except (ValueError, AttributeError):
+                pass
+        activities.append((item["created_at_ms"] / 1000 if item["created_at_ms"] else None, kind))
         if item["item_type"] == "fileChange":
             try:
                 record = json.loads(item["item_json"])

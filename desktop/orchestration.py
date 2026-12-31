@@ -106,6 +106,7 @@ class Orchestration(QWidget):
         self.roots = []
         self.selected = None
         self.displayed_root = None
+        self.requested_root = None
         root = QVBoxLayout(self)
         tools = QHBoxLayout()
         tools.addWidget(QLabel("Session"))
@@ -151,8 +152,14 @@ class Orchestration(QWidget):
         splitter.setSizes([720, 300])
         root.addWidget(splitter, 1)
 
+    def focus_session(self, session):
+        self.requested_root = session
+        if session in self.roots:
+            self.picker.setCurrentIndex(self.picker.findData(session))
+            self.requested_root = None
+
     def set_tasks(self, tasks):
-        previous = self.picker.currentData()
+        previous = self.requested_root or self.picker.currentData()
         self.by_id, self.children, self.roots = graph_roots(tasks)
         self.roots.sort(key=lambda node: (not bool(self.children.get(node)),
                                          -(self.by_id[node].get("updated") or 0)))
@@ -163,6 +170,8 @@ class Orchestration(QWidget):
             self.picker.addItem(compact(self.by_id[node]["title"], 80) + marker, node)
         index = self.picker.findData(previous)
         self.picker.setCurrentIndex(max(0, index))
+        if self.requested_root == previous and index >= 0:
+            self.requested_root = None
         self.picker.blockSignals(False)
         self.redraw()
 
@@ -207,6 +216,10 @@ class Orchestration(QWidget):
         events = []
         for node in positions:
             task = self.by_id[node]
+            for event in task.get("swarm_events", []):
+                child = event["child"]
+                if child in positions and event.get("timestamp"):
+                    events.append((event["timestamp"], "Subagent " + event["kind"], child))
             if task.get("started"):
                 events.append((task["started"], "Session created", node))
             if task.get("updated"):
@@ -239,6 +252,9 @@ class Orchestration(QWidget):
     def select_node(self):
         selected = self.scene.selectedItems()
         if not selected:
+            self.selected = None
+            self.detail.clear()
+            self.open.setEnabled(False)
             return
         node = selected[0]
         if not isinstance(node, Node) or node.task_id not in self.by_id:
@@ -255,6 +271,8 @@ class Orchestration(QWidget):
             f"Last recorded activity: {self.format_time(task['updated'])}", "",
             f"Session ID: {task['id']}",
         ]
+        if task.get("agent_path"):
+            text += [f"Agent path: {task['agent_path']}"]
         session = task["id"] if task["source"] == "Codex" else task.get("session_id")
         if session:
             activity, changed = read_activity(session)

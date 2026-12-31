@@ -1,5 +1,6 @@
 """On-demand, native Qt agent command center."""
 import datetime
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -35,7 +36,7 @@ class Worker(QObject):
         try:
             result = collect()
         except Exception as error:
-            result = {"tasks": [], "quota": [], "quota_available": False, "live": False,
+            result = {"tasks": [], "quota": [], "quota_available": False, "live": False, "collector_failed": True,
                       "errors": [f"Collector error: {type(error).__name__}"]}
         self.ready.emit(result)
 
@@ -100,9 +101,11 @@ class Dashboard(QMainWindow):
         self.timer.start()
         self.refresh()
 
-    def show_view(self, view):
+    def show_view(self, view, session=None):
         if view == "orchestration":
             self.tabs.setCurrentWidget(self.orchestration)
+            if session:
+                self.orchestration.focus_session(session)
             self.showMaximized()
         else:
             self.tabs.setCurrentIndex(0)
@@ -133,12 +136,15 @@ class Dashboard(QMainWindow):
         self.worker_thread = None
 
     def render(self, data):
+        if self.tasks and (data.get("collector_failed") or data.get("history_unavailable")):
+            self.status.setText("Refresh failed; displaying last successful snapshot. " + " · ".join(data["errors"]))
+            return
         self.tasks = sorted(data["tasks"], key=lambda task: (
             task["status"] not in ("Needs attention", "Running", "Unverified active"),
             -(task.get("updated") or 0)))
         self.summary.setText("  ·  ".join(
             f"{sum(task['status'] == status for task in self.tasks)} {status.lower()}"
-            for status in ("Needs attention", "Running", "Completed")))
+            for status in ("Needs attention", "Running", "Unverified active", "Completed")))
         while self.quotas.count():
             item = self.quotas.takeAt(0)
             item.widget().deleteLater()
@@ -208,7 +214,7 @@ QProgressBar::chunk { background: #446b80; border-radius: 4px; }
 """
 
 
-def main(view="dashboard"):
+def main(view="dashboard", session=None):
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Agent Desktop")
     app.setDesktopFileName("agent-desktop")
@@ -219,7 +225,7 @@ def main(view="dashboard"):
     client = QLocalSocket()
     client.connectToServer(socket_name)
     if client.waitForConnected(250):
-        client.write(view.encode())
+        client.write((view + (":" + session if session else "")).encode())
         client.flush()
         client.waitForBytesWritten(250)
         client.disconnectFromServer()
@@ -239,8 +245,10 @@ def main(view="dashboard"):
 
             def read_view(socket=peer):
                 request = bytes(socket.readAll()).decode(errors="replace").strip()
-                if request in ("dashboard", "orchestration"):
-                    window.show_view(request)
+                requested_view, _, requested_session = request.partition(":")
+                if requested_view in ("dashboard", "orchestration"):
+                    selected = requested_session if re.fullmatch(r"[A-Za-z0-9_-]{1,100}", requested_session) else None
+                    window.show_view(requested_view, selected)
                 socket.disconnectFromServer()
 
             peer.readyRead.connect(read_view)
@@ -249,7 +257,7 @@ def main(view="dashboard"):
                 read_view()
 
     server.newConnection.connect(handle_connection)
-    window.show_view(view)
+    window.show_view(view, session)
     result = app.exec()
     server.close()
     return result

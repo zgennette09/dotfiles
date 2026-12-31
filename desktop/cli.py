@@ -16,6 +16,7 @@ def launch_terminal(*arguments, app_id="agent-desktop-terminal"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard", "orchestration", "bridge-status"])
+    parser.add_argument("--session", help="Select an orchestration root session")
     parser.add_argument("--pid", help="Numeric PID for a recent crash")
     args = parser.parse_args()
     if args.command == "diagnose":
@@ -30,7 +31,11 @@ def main():
         return watch()
     elif args.command in ("dashboard", "orchestration"):
         from dashboard import main as dashboard_main
-        return dashboard_main(args.command)
+        if args.session:
+            import re
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", args.session):
+                parser.error("Invalid session identifier")
+        return dashboard_main(args.command, args.session)
     elif args.command == "console":
         launch_terminal("codex", app_id="agent-desktop-console")
     elif args.command == "sessions":
