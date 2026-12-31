@@ -4,6 +4,7 @@ import sys
 import time
 
 from sources import collect
+from snapshot_cache import write_snapshot
 
 WAITING = {"Waiting for approval", "Waiting for input", "Waiting for approval + input", "Needs attention"}
 ATTENTION = WAITING | {"Running", "Unverified active"}
@@ -62,12 +63,20 @@ def status_snapshot(data):
     }
 
 
-def stream():
+def stream(full=False):
     """No model turns, daemon startup or separate renderer; one JSON line per poll."""
     while True:
         started = time.monotonic()
         try:
-            data = status_snapshot(collect(allow_quota_fallback=False))
+            snapshot = collect(allow_quota_fallback=False)
+            if full:
+                data = snapshot
+            else:
+                try:
+                    write_snapshot(snapshot)
+                except (OSError, ValueError):
+                    pass  # Shell status stays available even if caching fails.
+                data = status_snapshot(snapshot)
             print(json.dumps(data, ensure_ascii=True, separators=(",", ":")), flush=True)
         except (BrokenPipeError, KeyboardInterrupt):
             return

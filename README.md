@@ -44,9 +44,11 @@ files and unmanaged custom bindings. Reload Hyprland after installation.
 
 `agent-desktop dashboard` opens the native Qt dashboard (Python 3 with PySide6,
 already installed on the target PC). The Caelestia launcher exposes Agent Desktop,
-and Super + Ctrl + A opens it. Refreshes occur only while the window is open.
-Codex session metadata is read from its local SQLite database using read-only
-connections. The documented local app-server WebSocket supplies live state and
+and Super + Ctrl + A opens it. The window consumes a private atomic snapshot
+from the existing Caelestia-owned status process. If the shell feed is absent,
+an asynchronous child process collects the same data. Codex session metadata
+is read from its local SQLite database using read-only connections. The
+documented local app-server WebSocket supplies live state and
 subscription limits for sessions it owns. Recorded in-progress state is labeled
 unverified for other owners. No Codex credential files are accessed.
 
@@ -157,3 +159,18 @@ update, regenerate it with `python3 desktop/caelestia_overlay.py install`
 from the repository (the generator refuses incompatible upstream changes or
 unmanaged local edits), then restart Caelestia. To restore stock Caelestia, stop
 the shell, run `python3 desktop/caelestia_overlay.py uninstall`, then start it.
+
+
+### Dashboard responsiveness
+
+The desktop dashboard reads the same user-private runtime snapshot as the
+Caelestia feed (approximately four-second updates). It no longer creates Qt
+worker threads for each refresh. Details for a selected agent are read by a
+bounded asynchronous child process, so database or daemon delays cannot block
+the UI event loop. When the shell feed is unavailable, an asynchronous fallback
+collector reconnects and retains the last valid view.
+
+The shared file lives in the user's runtime directory with mode 0600 and is
+replaced atomically. It is not part of the dotfiles repository. The dashboard
+also acknowledges local window requests, so an unresponsive window is
+reported rather than silently accepting a command.

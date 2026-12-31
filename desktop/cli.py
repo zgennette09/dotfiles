@@ -23,7 +23,7 @@ def start_monitored(sessions=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard", "orchestration", "bridge-status", "monitored-client", "monitored-sessions", "shell-status"])
+    parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard", "orchestration", "bridge-status", "monitored-client", "monitored-sessions", "shell-status", "dashboard-status", "activity"])
     parser.add_argument("--session", help="Select an orchestration root session")
     parser.add_argument("--pid", help="Numeric PID for a recent crash")
     args = parser.parse_args()
@@ -34,9 +34,17 @@ def main():
         import json
         from bridge import read_bridge
         print(json.dumps(read_bridge(), indent=2))
-    elif args.command == "shell-status":
+    elif args.command in ("shell-status", "dashboard-status"):
         from shell_status import stream
-        return stream()
+        return stream(full=args.command == "dashboard-status")
+    elif args.command == "activity":
+        import json
+        import re
+        from sources import read_activity
+        if not args.session or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", args.session):
+            parser.error("Activity requires a valid Codex session identifier")
+        activity, changed = read_activity(args.session)
+        print(json.dumps({"activity": activity, "changed": changed}))
     elif args.command == "watch-crashes":
         from diagnostics import watch
         return watch()

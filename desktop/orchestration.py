@@ -1,6 +1,6 @@
 """Visualize observed parent-child agent relationships and recorded activity."""
 from collections import defaultdict
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QProcess, QTimer, QSignalBlocker
 from PySide6.QtGui import QColor, QBrush, QPen, QPainter, QPainterPath
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QPushButton,
@@ -8,7 +8,8 @@ from PySide6.QtWidgets import (
     QSplitter, QListWidget, QListWidgetItem, QTextBrowser,
 )
 from pathlib import Path
-from sources import read_activity
+import json
+import sys
 
 NODE_WIDTH, NODE_HEIGHT = 245, 104
 X_GAP, Y_GAP = 42, 28
@@ -107,6 +108,21 @@ class Orchestration(QWidget):
         self.selected = None
         self.displayed_root = None
         self.requested_root = None
+        self.activity_process = QProcess(self)
+        self.activity_process.setProgram(sys.executable)
+        self.activity_process.finished.connect(self.activity_finished)
+        self.activity_process.errorOccurred.connect(self.activity_error)
+        self.activity_process.readyReadStandardError.connect(self.activity_process.readAllStandardError)
+        self.activity_timer = QTimer(self)
+        self.activity_timer.setSingleShot(True)
+        self.activity_timer.setInterval(4500)
+        self.activity_timer.timeout.connect(self.activity_process.kill)
+        self.activity_wanted = None
+        self.activity_loading = None
+        self.activity_key = None
+        self.activity_lines = []
+        self.detail_base = []
+        self.activity_stopping = False
         root = QVBoxLayout(self)
         tools = QHBoxLayout()
         tools.addWidget(QLabel("Session"))
@@ -182,6 +198,7 @@ class Orchestration(QWidget):
         previous_transform = self.view.transform()
         previous_center = self.view.mapToScene(self.view.viewport().rect().center())
         self.displayed_root = root
+        blocker = QSignalBlocker(self.scene)
         self.scene.clear()
         self.timeline.clear()
         self.selected = None
@@ -189,6 +206,8 @@ class Orchestration(QWidget):
         self.open.setEnabled(False)
         if root not in self.by_id:
             self.notice.setText("No session metadata available.")
+            blocker.unblock()
+            self.select_node()
             return
         positions, links = layout_tree(root, self.children)
         self.notice.setText(
@@ -233,6 +252,8 @@ class Orchestration(QWidget):
             self.view.centerOn(previous_center)
         else:
             self.fit()
+        blocker.unblock()
+        self.select_node()
 
     def fit(self):
         if self.scene.items():
@@ -253,6 +274,8 @@ class Orchestration(QWidget):
         selected = self.scene.selectedItems()
         if not selected:
             self.selected = None
+            self.activity_wanted = None
+            self.detail_base = []
             self.detail.clear()
             self.open.setEnabled(False)
             return
@@ -275,12 +298,69 @@ class Orchestration(QWidget):
         if task.get("agent_path"):
             text += [f"Agent path: {task['agent_path']}"]
         session = task["id"] if task["source"] == "Codex" else task.get("session_id")
-        if session:
-            activity, changed = read_activity(session)
-            if changed:
-                text += ["", "Recorded file changes", *changed]
-            if activity:
-                text += ["", "Recent recorded activity"] + [
-                    f"{self.format_time(ts)} · {kind}" for ts, kind in activity[:12]]
-        self.detail.setPlainText("\n".join(text))
+        self.detail_base = text
+        self.activity_wanted = (session, task.get("updated")) if session else None
+        self.render_activity()
+        self.start_activity()
         self.open.setEnabled(task["source"] == "Codex" or bool(task.get("session_id")))
+
+    def render_activity(self):
+        text = list(self.detail_base)
+        if self.activity_wanted is not None:
+            if self.activity_wanted == self.activity_key:
+                text += self.activity_lines
+            else:
+                text += ["", "Loading recorded activity…"]
+        self.detail.setPlainText("\n".join(text))
+
+    def start_activity(self):
+        if (self.activity_stopping or self.activity_wanted is None
+                or self.activity_wanted == self.activity_key
+                or self.activity_process.state() != QProcess.ProcessState.NotRunning):
+            return
+        self.activity_loading = self.activity_wanted
+        self.activity_process.setArguments([
+            str(Path(__file__).with_name("cli.py")), "activity", "--session",
+            self.activity_loading[0],
+        ])
+        self.activity_process.start()
+        self.activity_timer.start()
+
+    def activity_finished(self, exit_code, _status):
+        self.activity_timer.stop()
+        key = self.activity_loading
+        self.activity_loading = None
+        stdout = bytes(self.activity_process.readAllStandardOutput())
+        if self.activity_stopping or key is None:
+            return
+        lines = []
+        try:
+            if exit_code != 0 or len(stdout) > 256 * 1024:
+                raise ValueError("Activity lookup failed")
+            result = json.loads(stdout)
+            if result["changed"]:
+                lines += ["", "Recorded file changes", *result["changed"]]
+            if result["activity"]:
+                lines += ["", "Recent recorded activity"] + [
+                    f"{self.format_time(ts)} · {kind}" for ts, kind in result["activity"][:12]]
+        except (ValueError, TypeError, KeyError, AttributeError):
+            lines = ["", "Recorded activity unavailable"]
+        self.activity_key, self.activity_lines = key, lines
+        if self.activity_wanted == key:
+            self.render_activity()
+        self.start_activity()
+
+    def activity_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.activity_timer.stop()
+            self.activity_key = self.activity_loading
+            self.activity_loading = None
+            self.activity_lines = ["", "Recorded activity unavailable"]
+            if self.activity_wanted == self.activity_key:
+                self.render_activity()
+
+    def stop_activity(self):
+        self.activity_stopping = True
+        self.activity_timer.stop()
+        if self.activity_process.state() != QProcess.ProcessState.NotRunning:
+            self.activity_process.kill()

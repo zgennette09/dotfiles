@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 import subprocess
 import sys
-from PySide6.QtCore import QObject, QThread, QTimer, Signal, Qt, QStandardPaths
+from PySide6.QtCore import Qt, QStandardPaths
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView, QProgressBar,
     QFrame, QTabWidget, QTextBrowser,
 )
-from sources import collect
+from qt_snapshot import SnapshotMonitor
 from cli import launch_terminal
 from orchestration import Orchestration
 
@@ -34,25 +34,12 @@ def format_time(value):
         return "—"
 
 
-class Worker(QObject):
-    ready = Signal(dict)
-
-    def run(self):
-        try:
-            result = collect()
-        except Exception as error:
-            result = {"tasks": [], "quota": [], "quota_available": False, "live": False, "collector_failed": True,
-                      "errors": [f"Collector error: {type(error).__name__}"]}
-        self.ready.emit(result)
-
-
 class Dashboard(QMainWindow):
     def __init__(self, initial_view="dashboard"):
         super().__init__()
         self.setWindowTitle("Agent Desktop")
         self.resize(1080, 720)
         self.tasks = []
-        self.worker_thread = None
         self.root = QWidget()
         self.setCentralWidget(self.root)
         layout = QVBoxLayout(self.root)
@@ -100,11 +87,10 @@ class Dashboard(QMainWindow):
         self.status = QLabel("")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
-        self.timer = QTimer(self)
-        self.timer.setInterval(2500)
-        self.timer.timeout.connect(self.refresh)
-        self.timer.start()
-        self.refresh()
+        self.monitor = SnapshotMonitor(self)
+        self.monitor.ready.connect(self.render)
+        self.monitor.unavailable.connect(self.status.setText)
+        self.monitor.start()
 
     def show_view(self, view, session=None):
         if view == "orchestration":
@@ -123,22 +109,7 @@ class Dashboard(QMainWindow):
                          start_new_session=True)
 
     def refresh(self):
-        if self.worker_thread is not None:
-            return
-        self.status.setText("Refreshing…")
-        self.worker_thread = QThread(self)
-        self.worker = Worker()
-        self.worker.moveToThread(self.worker_thread)
-        self.worker_thread.started.connect(self.worker.run)
-        self.worker.ready.connect(self.render)
-        self.worker.ready.connect(self.worker_thread.quit, Qt.ConnectionType.DirectConnection)
-        self.worker_thread.finished.connect(self.worker.deleteLater)
-        self.worker_thread.finished.connect(self.worker_finished)
-        self.worker_thread.start()
-
-    def worker_finished(self):
-        self.worker_thread.deleteLater()
-        self.worker_thread = None
+        self.monitor.refresh()
 
     def render(self, data):
         if self.tasks and data.get("collector_failed"):
@@ -219,10 +190,8 @@ class Dashboard(QMainWindow):
                                  start_new_session=True)
 
     def closeEvent(self, event):
-        self.timer.stop()
-        if self.worker_thread:
-            self.worker_thread.quit()
-            self.worker_thread.wait(17000)
+        self.monitor.stop()
+        self.orchestration.stop_activity()
         event.accept()
 
 
@@ -257,6 +226,12 @@ def main(view="dashboard", session=None):
         client.write((view + (":" + session if session else "")).encode())
         client.flush()
         client.waitForBytesWritten(250)
+        if client.bytesAvailable() or client.waitForReadyRead(1500):
+            client.readAll()
+        elif client.state() == QLocalSocket.LocalSocketState.ConnectedState:
+            print("Agent Desktop is not responding to the window request.", file=sys.stderr)
+            client.abort()
+            return 1
         client.disconnectFromServer()
         return 0
     server = QLocalServer()
@@ -278,6 +253,8 @@ def main(view="dashboard", session=None):
                 if requested_view in ("dashboard", "orchestration"):
                     selected = requested_session if re.fullmatch(r"(?:[A-Za-z0-9_-]{1,100}|bridge:[0-9a-f]{16})", requested_session) else None
                     window.show_view(requested_view, selected)
+                    socket.write(b"ok")
+                    socket.flush()
                 socket.disconnectFromServer()
 
             peer.readyRead.connect(read_view)
