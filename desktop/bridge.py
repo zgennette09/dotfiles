@@ -47,7 +47,7 @@ def associated_thread(path):
                     event = json.loads(line)
                 except (ValueError, UnicodeError):
                     continue
-                if event.get("type") == "thread.started":
+                if isinstance(event, dict) and event.get("type") == "thread.started":
                     thread_id = event.get("thread_id")
                     if isinstance(thread_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", thread_id):
                         return thread_id

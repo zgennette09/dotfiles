@@ -5,4 +5,4 @@ Exec=agent-desktop dashboard
 Icon=applications-system
 Terminal=false
 Type=Application
-Categories=Utility;Development;
+Categories=Development;

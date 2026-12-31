@@ -10,6 +10,8 @@ import time
 HOME = Path.home()
 CODEX_HOME = Path(os.environ.get("CODEX_HOME", HOME / ".codex"))
 THREAD_LIMIT = 80
+QUOTA_CACHE_SECONDS = 120
+_quota_cache = (0.0, [], False)
 
 
 def connect(path):
@@ -80,14 +82,15 @@ def read_codex(state_path=None, history_path=None):
     return tasks
 
 
-def rpc_requests(requests, timeout=5):
+def rpc_requests(requests, timeout=5, proxy=True):
     """Use the existing app-server control socket via the official CLI proxy."""
     initialize = {"id": 0, "method": "initialize", "params": {
         "clientInfo": {"name": "agent-desktop", "title": "Agent Desktop", "version": "1.0.0"},
         "capabilities": {"experimentalApi": True}}}
     results = {}
+    command = ["codex", "app-server", "proxy"] if proxy else ["codex", "app-server", "--listen", "stdio://"]
     try:
-        process = subprocess.Popen(["codex", "app-server", "proxy"],
+        process = subprocess.Popen(command,
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL)
     except OSError:
@@ -173,6 +176,7 @@ def quota_rows(result):
 
 
 def collect(include_quota=True):
+    global _quota_cache
     errors = []
     try:
         tasks = read_codex()
@@ -182,15 +186,27 @@ def collect(include_quota=True):
     requests = [{"id": 1, "method": "thread/list", "params": {
         "limit": THREAD_LIMIT, "useStateDbOnly": True,
         "sourceKinds": ["cli", "vscode", "exec", "appServer", "subAgent", "unknown"]}}]
-    if include_quota:
+    quota_stale = time.monotonic() - _quota_cache[0] >= QUOTA_CACHE_SECONDS or not _quota_cache[0]
+    if include_quota and quota_stale:
         requests.append({"id": 2, "method": "account/rateLimits/read"})
-    results = rpc_requests(requests)
+    socket = CODEX_HOME / "app-server-control/app-server-control.sock"
+    results = rpc_requests(requests) if socket.is_socket() else {}
     if 1 in results:
         apply_live_status(tasks, results[1])
     else:
         errors.append("Live Codex status unavailable; showing recorded turn state")
+    if include_quota and quota_stale:
+        # A short-lived stdio server can read subscription quotas even when the
+        # desktop's own app server is private. Do not use it to infer live threads.
+        if 2 not in results:
+            results.update(rpc_requests([{"id": 2, "method": "account/rateLimits/read"}],
+                                        timeout=8, proxy=False))
+        if 2 in results:
+            _quota_cache = (time.monotonic(), quota_rows(results[2]), True)
+        else:
+            _quota_cache = (time.monotonic(), _quota_cache[1], False)
     from bridge import attach_bridge, read_bridge, read_muse_events
     tasks = attach_bridge(tasks, read_bridge())
-    return {"tasks": tasks, "muse_events": read_muse_events(), "quota": quota_rows(results.get(2, {})),
-            "quota_available": 2 in results, "live": 1 in results,
+    return {"tasks": tasks, "muse_events": read_muse_events(), "quota": _quota_cache[1],
+            "quota_available": _quota_cache[2], "live": 1 in results,
             "errors": errors, "updated": time.time()}

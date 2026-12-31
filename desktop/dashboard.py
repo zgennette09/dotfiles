@@ -132,6 +132,8 @@ class Dashboard(QMainWindow):
         while self.quotas.count():
             item = self.quotas.takeAt(0)
             item.widget().deleteLater()
+        if not data.get("quota_available", False) and data["quota"]:
+            self.quotas.addWidget(QLabel("Quota snapshot is cached; live refresh unavailable."))
         if not data["quota"]:
             self.quotas.addWidget(QLabel("Codex subscription quota unavailable; use the Codex usage panel."))
         for quota in data["quota"]:
@@ -175,7 +177,7 @@ class Dashboard(QMainWindow):
         self.timer.stop()
         if self.worker_thread:
             self.worker_thread.quit()
-            self.worker_thread.wait(6500)
+            self.worker_thread.wait(17000)
         event.accept()
 
 
