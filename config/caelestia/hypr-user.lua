@@ -16,6 +16,6 @@ hl.bind("SUPER + grave", function()
     hl.dispatch(hl.dsp.exec_cmd("agent-desktop console", { workspace = "special:agent" }))
 end)
 
-hl.bind("SUPER + CTRL + A", hl.dsp.exec_cmd("agent-desktop sessions"))
+hl.bind("SUPER + CTRL + A", hl.dsp.exec_cmd("agent-desktop dashboard"))
 hl.bind("SUPER + CTRL + X", hl.dsp.exec_cmd("agent-desktop diagnose"))
 -- agentic-desktop:end

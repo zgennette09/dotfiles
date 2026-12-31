@@ -1,0 +1,196 @@
+"""On-demand, native Qt agent command center."""
+import datetime
+import json
+from pathlib import Path
+import subprocess
+import sys
+from PySide6.QtCore import QObject, QThread, QTimer, Signal, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QPushButton, QTableWidget, QTableWidgetItem, QHeaderView, QProgressBar,
+    QFrame, QTabWidget,
+)
+from sources import collect
+from cli import launch_terminal
+
+STATUS_COLORS = {"Running": "#83b9ac", "Needs attention": "#ebc47e",
+                 "Completed": "#9ac78e", "Failed": "#f09396",
+                 "Interrupted": "#b6a1c8", "Unknown": "#a0a5b1",
+                 "Unverified active": "#ebc47e", "Idle": "#a0a5b1"}
+
+
+def format_time(value):
+    try:
+        return datetime.datetime.fromtimestamp(float(value)).strftime("%b %d, %H:%M")
+    except (TypeError, ValueError, OSError, OverflowError):
+        return "—"
+
+
+class Worker(QObject):
+    ready = Signal(dict)
+
+    def run(self):
+        try:
+            result = collect()
+        except Exception as error:
+            result = {"tasks": [], "quota": [], "quota_available": False, "live": False,
+                      "errors": [f"Collector error: {type(error).__name__}"]}
+        self.ready.emit(result)
+
+
+class Dashboard(QMainWindow):
+    def __init__(self, initial_view="dashboard"):
+        super().__init__()
+        self.setWindowTitle("Agent Desktop")
+        self.resize(1080, 720)
+        self.tasks = []
+        self.worker_thread = None
+        self.root = QWidget()
+        self.setCentralWidget(self.root)
+        layout = QVBoxLayout(self.root)
+        layout.setContentsMargins(22, 20, 22, 18)
+        header = QHBoxLayout()
+        title = QLabel("Agent Desktop")
+        title.setObjectName("title")
+        header.addWidget(title)
+        header.addStretch()
+        for label, command in [("New Codex", ["launch"]), ("Sessions", ["sessions"]),
+                               ("Diagnose", ["diagnose"])]:
+            button = QPushButton(label)
+            button.clicked.connect(lambda checked=False, c=command: self.command(c))
+            header.addWidget(button)
+        refresh = QPushButton("Refresh")
+        refresh.clicked.connect(self.refresh)
+        header.addWidget(refresh)
+        layout.addLayout(header)
+        self.summary = QLabel("Loading agent activity…")
+        self.summary.setObjectName("summary")
+        layout.addWidget(self.summary)
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs, 1)
+        page = QWidget()
+        main = QVBoxLayout(page)
+        self.quotas = QVBoxLayout()
+        main.addLayout(self.quotas)
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["Task", "Status", "Agent", "Workspace", "Updated"])
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for column in range(1, 5):
+            self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().hide()
+        self.table.cellDoubleClicked.connect(self.open_task)
+        main.addWidget(self.table, 1)
+        self.tabs.addTab(page, "Overview")
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        self.timer = QTimer(self)
+        self.timer.setInterval(15000)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start()
+        self.refresh()
+
+    def command(self, arguments):
+        subprocess.Popen([str(Path(__file__).resolve().parents[1] / "bin/agent-desktop"), *arguments],
+                         start_new_session=True)
+
+    def refresh(self):
+        if self.worker_thread is not None:
+            return
+        self.status.setText("Refreshing…")
+        self.worker_thread = QThread(self)
+        self.worker = Worker()
+        self.worker.moveToThread(self.worker_thread)
+        self.worker_thread.started.connect(self.worker.run)
+        self.worker.ready.connect(self.render)
+        self.worker.ready.connect(self.worker_thread.quit, Qt.ConnectionType.DirectConnection)
+        self.worker_thread.finished.connect(self.worker.deleteLater)
+        self.worker_thread.finished.connect(self.worker_finished)
+        self.worker_thread.start()
+
+    def worker_finished(self):
+        self.worker_thread.deleteLater()
+        self.worker_thread = None
+
+    def render(self, data):
+        self.tasks = sorted(data["tasks"], key=lambda task: (
+            task["status"] not in ("Needs attention", "Running", "Unverified active"),
+            -(task.get("updated") or 0)))
+        self.summary.setText("  ·  ".join(
+            f"{sum(task['status'] == status for task in self.tasks)} {status.lower()}"
+            for status in ("Needs attention", "Running", "Completed")))
+        while self.quotas.count():
+            item = self.quotas.takeAt(0)
+            item.widget().deleteLater()
+        if not data["quota"]:
+            self.quotas.addWidget(QLabel("Codex subscription quota unavailable; use the Codex usage panel."))
+        for quota in data["quota"]:
+            row = QWidget()
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            label = QLabel(f"{quota['name']} · {quota['window'] or '?'} min")
+            bar = QProgressBar()
+            bar.setValue(max(0, min(100, round(quota["used"]))))
+            bar.setFormat("%p% used")
+            line.addWidget(label)
+            line.addWidget(bar, 1)
+            line.addWidget(QLabel(f"Resets {format_time(quota['reset'])}"))
+            self.quotas.addWidget(row)
+        self.table.setRowCount(len(self.tasks))
+        for row, task in enumerate(self.tasks):
+            values = [task["title"], task["status"], task["source"],
+                      Path(task["cwd"]).name or "—", format_time(task["updated"])]
+            for column, value in enumerate(values):
+                item = QTableWidgetItem(str(value))
+                item.setToolTip(str(value))
+                if column == 1:
+                    item.setForeground(QColor(STATUS_COLORS.get(value, "#bfc4cf")))
+                self.table.setItem(row, column, item)
+        self.status.setText(" · ".join(data["errors"]) or "Connected to Codex")
+
+    def open_task(self, row, _column):
+        task = self.tasks[row]
+        if task["source"] == "Codex":
+            launch_terminal("codex", "resume", task["id"])
+
+    def closeEvent(self, event):
+        self.timer.stop()
+        if self.worker_thread:
+            self.worker_thread.quit()
+            self.worker_thread.wait(6500)
+        event.accept()
+
+
+STYLE = """
+QWidget { background: #151922; color: #e0e5ef; font-size: 13px; }
+QLabel#title { font-size: 25px; font-weight: bold; }
+QLabel#summary { color: #aeb9cb; font-size: 15px; padding: 6px 0; }
+QPushButton { background: #262e3d; border: 1px solid #3a475b; border-radius: 6px; padding: 8px 13px; }
+QPushButton:hover { background: #35435a; }
+QTabBar::tab { background: #202838; padding: 10px 17px; }
+QTabBar::tab:selected { background: #34465a; }
+QTableWidget { background: #1a202b; border: 1px solid #303a4b; gridline-color: #283140; }
+QHeaderView::section { background: #222b3b; border: 0; padding: 8px; color: #adc1da; }
+QTableWidget::item { padding: 5px; }
+QTableWidget::item:selected { background: #31445a; }
+QProgressBar { border: 0; background: #303a4b; color: white; border-radius: 4px; text-align: center; }
+QProgressBar::chunk { background: #446b80; border-radius: 4px; }
+"""
+
+
+def main(view="dashboard"):
+    app = QApplication([sys.argv[0]])
+    app.setApplicationName("Agent Desktop")
+    app.setDesktopFileName("agent-desktop")
+    app.setStyle("Fusion")
+    app.setStyleSheet(STYLE)
+    window = Dashboard(view)
+    window.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

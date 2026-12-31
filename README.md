@@ -39,3 +39,13 @@ files and unmanaged custom bindings. Reload Hyprland after installation.
   actionable notification. It consumes no model quota until clicked. Journal and
   graphical-session permissions must be available; inspect the unit journal if it
   cannot start. Only the PID is passed to the agent.
+
+### Dashboard
+
+`agent-desktop dashboard` opens the native Qt dashboard (Python 3 with PySide6,
+already installed on the target PC). The Caelestia launcher exposes Agent Desktop,
+and Super + Ctrl + A opens it. Refreshes occur only while the window is open.
+Codex session metadata is read from its local SQLite database using read-only
+connections; the existing app-server proxy supplies live state and subscription
+limits when available. Recorded in-progress state is labeled unverified when the
+live connection is unavailable. No credential files are accessed.

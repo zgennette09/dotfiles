@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Agent Desktop
+Comment=Agent activity, usage and system diagnostics
+Exec=agent-desktop dashboard
+Icon=applications-system
+Terminal=false
+Type=Application
+Categories=Utility;Development;
