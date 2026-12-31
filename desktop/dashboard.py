@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 from sources import collect
 from cli import launch_terminal
+from orchestration import Orchestration
 
 STATUS_COLORS = {"Running": "#83b9ac", "Needs attention": "#ebc47e",
                  "Completed": "#9ac78e", "Failed": "#f09396",
@@ -84,6 +85,10 @@ class Dashboard(QMainWindow):
         self.table.cellDoubleClicked.connect(self.open_task)
         main.addWidget(self.table, 1)
         self.tabs.addTab(page, "Overview")
+        self.orchestration = Orchestration(self.open_record, STATUS_COLORS, format_time)
+        self.tabs.addTab(self.orchestration, "Orchestration")
+        if initial_view == "orchestration":
+            self.tabs.setCurrentWidget(self.orchestration)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -149,10 +154,13 @@ class Dashboard(QMainWindow):
                 if column == 1:
                     item.setForeground(QColor(STATUS_COLORS.get(value, "#bfc4cf")))
                 self.table.setItem(row, column, item)
+        self.orchestration.set_tasks(self.tasks)
         self.status.setText(" · ".join(data["errors"]) or "Connected to Codex")
 
     def open_task(self, row, _column):
-        task = self.tasks[row]
+        self.open_record(self.tasks[row])
+
+    def open_record(self, task):
         if task["source"] == "Codex":
             launch_terminal("codex", "resume", task["id"])
 
@@ -188,7 +196,10 @@ def main(view="dashboard"):
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     window = Dashboard(view)
-    window.show()
+    if view == "orchestration":
+        window.showMaximized()
+    else:
+        window.show()
     return app.exec()
 
 

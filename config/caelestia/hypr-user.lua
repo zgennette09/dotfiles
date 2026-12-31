@@ -18,4 +18,5 @@ end)
 
 hl.bind("SUPER + CTRL + A", hl.dsp.exec_cmd("agent-desktop dashboard"))
 hl.bind("SUPER + CTRL + X", hl.dsp.exec_cmd("agent-desktop diagnose"))
+hl.bind("SUPER + CTRL + O", hl.dsp.exec_cmd("agent-desktop orchestration"))
 -- agentic-desktop:end

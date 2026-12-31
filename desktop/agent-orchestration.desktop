@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Agent Orchestration
+Comment=Visualize agent swarms and recorded task relationships
+Exec=agent-desktop orchestration
+Icon=applications-development
+Terminal=false
+Type=Application
+Categories=Utility;Development;

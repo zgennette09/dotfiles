@@ -1,0 +1,242 @@
+"""Visualize observed parent-child agent relationships and recorded activity."""
+from collections import defaultdict
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QBrush, QPen, QPainter, QPainterPath
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QPushButton,
+    QGraphicsView, QGraphicsScene, QGraphicsRectItem, QGraphicsSimpleTextItem,
+    QSplitter, QListWidget, QListWidgetItem, QTextBrowser,
+)
+from pathlib import Path
+
+NODE_WIDTH, NODE_HEIGHT = 245, 104
+X_GAP, Y_GAP = 42, 28
+
+
+def graph_roots(tasks):
+    by_id = {task["id"]: task for task in tasks}
+    children = defaultdict(list)
+    roots = []
+    for task in tasks:
+        parent = task.get("parent")
+        if parent and parent in by_id and parent != task["id"]:
+            children[parent].append(task["id"])
+        else:
+            roots.append(task["id"])
+    # Retain even malformed cyclic data as inspectable standalone roots.
+    visited = set()
+
+    def visit(node):
+        if node in visited:
+            return
+        visited.add(node)
+        for child in children[node]:
+            visit(child)
+
+    for root in roots:
+        visit(root)
+    for task in tasks:
+        if task["id"] not in visited:
+            roots.append(task["id"])
+            visit(task["id"])
+    return by_id, children, roots
+
+
+def layout_tree(root, children):
+    positions = {}
+    links = []
+    next_leaf = 0
+
+    def visit(node, depth):
+        nonlocal next_leaf
+        if node in positions:
+            return None
+        positions[node] = (depth, 0)
+        child_rows = []
+        for child in children.get(node, []):
+            row = visit(child, depth + 1)
+            if row is not None:
+                child_rows.append(row)
+                links.append((node, child))
+        if child_rows:
+            row = (child_rows[0] + child_rows[-1]) / 2
+        else:
+            row = next_leaf
+            next_leaf += 1
+        positions[node] = (depth, row)
+        return row
+
+    visit(root, 0)
+    return positions, links
+
+
+def compact(text, max_chars):
+    return text if len(text) <= max_chars else text[:max_chars - 1] + "…"
+
+
+class Node(QGraphicsRectItem):
+    def __init__(self, task, x, y, colors):
+        super().__init__(0, 0, NODE_WIDTH, NODE_HEIGHT)
+        self.task_id = task["id"]
+        self.setPos(x, y)
+        self.setBrush(QBrush(QColor("#222d3e")))
+        self.setPen(QPen(QColor(colors.get(task["status"], "#929caf")), 2))
+        self.setFlag(QGraphicsRectItem.GraphicsItemFlag.ItemIsSelectable)
+        for text, offset, color in [
+            (compact(task["status"].upper(), 30), 10, colors.get(task["status"], "#929caf")),
+            (compact(task["title"], 28), 32, "#edf1f8"),
+            (compact(task["role"], 31), 58, "#aeb9cb"),
+            (compact(Path(task["cwd"]).name or "Workspace unavailable", 29), 79, "#aeb9cb"),
+        ]:
+            label = QGraphicsSimpleTextItem(text, self)
+            label.setBrush(QBrush(QColor(color)))
+            label.setPos(12, offset)
+            label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+
+
+class Orchestration(QWidget):
+    def __init__(self, opener, colors, format_time):
+        super().__init__()
+        self.opener = opener
+        self.colors = colors
+        self.format_time = format_time
+        self.by_id = {}
+        self.children = {}
+        self.roots = []
+        self.selected = None
+        root = QVBoxLayout(self)
+        tools = QHBoxLayout()
+        tools.addWidget(QLabel("Session"))
+        self.picker = QComboBox()
+        self.picker.currentIndexChanged.connect(self.redraw)
+        tools.addWidget(self.picker, 1)
+        fit = QPushButton("Fit graph")
+        fit.clicked.connect(self.fit)
+        tools.addWidget(fit)
+        root.addLayout(tools)
+        self.notice = QLabel("Select a session to inspect its recorded agent relationships.")
+        self.notice.setWordWrap(True)
+        root.addWidget(self.notice)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.scene = QGraphicsScene()
+        self.scene.selectionChanged.connect(self.select_node)
+        self.view = QGraphicsView(self.scene)
+        self.view.setRenderHint(QPainter.RenderHint.Antialiasing)
+        self.view.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+        self.view.setBackgroundBrush(QBrush(QColor("#141a24")))
+        splitter.addWidget(self.view)
+        side = QWidget()
+        panel = QVBoxLayout(side)
+        panel.addWidget(QLabel("Selected agent"))
+        self.detail = QTextBrowser()
+        self.detail.setOpenExternalLinks(False)
+        panel.addWidget(self.detail, 1)
+        self.open = QPushButton("Open session")
+        self.open.setEnabled(False)
+        self.open.clicked.connect(lambda: self.opener(self.by_id[self.selected]) if self.selected in self.by_id else None)
+        panel.addWidget(self.open)
+        panel.addWidget(QLabel("Recorded activity"))
+        self.timeline = QListWidget()
+        self.timeline.itemClicked.connect(self.select_timeline)
+        panel.addWidget(self.timeline, 1)
+        splitter.addWidget(side)
+        splitter.setSizes([720, 300])
+        root.addWidget(splitter, 1)
+
+    def set_tasks(self, tasks):
+        previous = self.picker.currentData()
+        self.by_id, self.children, self.roots = graph_roots(tasks)
+        self.roots.sort(key=lambda node: (not bool(self.children.get(node)),
+                                         -(self.by_id[node].get("updated") or 0)))
+        self.picker.blockSignals(True)
+        self.picker.clear()
+        for node in self.roots:
+            marker = " · swarm" if self.children.get(node) else ""
+            self.picker.addItem(compact(self.by_id[node]["title"], 80) + marker, node)
+        index = self.picker.findData(previous)
+        self.picker.setCurrentIndex(max(0, index))
+        self.picker.blockSignals(False)
+        self.redraw()
+
+    def redraw(self):
+        root = self.picker.currentData()
+        self.scene.clear()
+        self.timeline.clear()
+        self.selected = None
+        self.detail.clear()
+        self.open.setEnabled(False)
+        if root not in self.by_id:
+            self.notice.setText("No session metadata available.")
+            return
+        positions, links = layout_tree(root, self.children)
+        self.notice.setText(
+            f"{len(positions)} observed agent{'s' if len(positions) != 1 else ''} · {len(links)} recorded relationship{'s' if len(links) != 1 else ''}"
+            if links else "Single recorded session. No child-agent relationship is available for this session."
+        )
+        coords = {node: (depth * (NODE_WIDTH + X_GAP), row * (NODE_HEIGHT + Y_GAP))
+                  for node, (depth, row) in positions.items()}
+        for parent, child in links:
+            px, py = coords[parent]
+            cx, cy = coords[child]
+            start_x, start_y = px + NODE_WIDTH, py + NODE_HEIGHT / 2
+            end_x, end_y = cx, cy + NODE_HEIGHT / 2
+            mid = (start_x + end_x) / 2
+            path = QPainterPath()
+            path.moveTo(start_x, start_y)
+            path.cubicTo(mid, start_y, mid, end_y, end_x, end_y)
+            self.scene.addPath(path, QPen(QColor("#6a809e"), 2))
+        for node, (x, y) in coords.items():
+            graphic = Node(self.by_id[node], x, y, self.colors)
+            self.scene.addItem(graphic)
+            if node == root:
+                graphic.setSelected(True)
+        self.scene.setSceneRect(self.scene.itemsBoundingRect().adjusted(-24, -24, 24, 24))
+        events = []
+        for node in positions:
+            task = self.by_id[node]
+            if task.get("started"):
+                events.append((task["started"], "Session created", node))
+            if task.get("updated"):
+                events.append((task["updated"], task["status"], node))
+        for timestamp, description, node in sorted(events, reverse=True):
+            item = QListWidgetItem(f"{self.format_time(timestamp)} · {description}\n{compact(self.by_id[node]['title'], 48)}")
+            item.setData(Qt.ItemDataRole.UserRole, node)
+            self.timeline.addItem(item)
+        self.fit()
+
+    def fit(self):
+        if self.scene.items():
+            self.view.fitInView(self.scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+            if self.view.transform().m11() > 1.1:
+                self.view.resetTransform()
+                self.view.centerOn(self.scene.sceneRect().center())
+
+    def select_timeline(self, item):
+        node = item.data(Qt.ItemDataRole.UserRole)
+        for graphic in self.scene.items():
+            if isinstance(graphic, Node):
+                graphic.setSelected(graphic.task_id == node)
+                if graphic.task_id == node:
+                    self.view.centerOn(graphic)
+
+    def select_node(self):
+        selected = self.scene.selectedItems()
+        if not selected:
+            return
+        node = selected[0]
+        if not isinstance(node, Node) or node.task_id not in self.by_id:
+            return
+        self.selected = node.task_id
+        task = self.by_id[self.selected]
+        parent = self.by_id.get(task.get("parent"), {})
+        text = [
+            task["title"], "",
+            f"Status: {task['status']}", f"Source: {task['source']}",
+            f"Role: {task['role']}", f"Workspace: {task['cwd'] or 'Unknown'}",
+            f"Parent: {parent.get('title', 'None recorded')}",
+            f"Children: {len(self.children.get(self.selected, []))}",
+            f"Last recorded activity: {self.format_time(task['updated'])}", "",
+            f"Session ID: {task['id']}",
+        ]
+        self.detail.setPlainText("\n".join(text))
+        self.open.setEnabled(task["source"] == "Codex")

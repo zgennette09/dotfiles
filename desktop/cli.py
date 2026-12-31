@@ -15,7 +15,7 @@ def launch_terminal(*arguments, app_id="agent-desktop-terminal"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard"])
+    parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard", "orchestration"])
     parser.add_argument("--pid", help="Numeric PID for a recent crash")
     args = parser.parse_args()
     if args.command == "diagnose":
@@ -24,9 +24,9 @@ def main():
     elif args.command == "watch-crashes":
         from diagnostics import watch
         return watch()
-    elif args.command == "dashboard":
+    elif args.command in ("dashboard", "orchestration"):
         from dashboard import main as dashboard_main
-        return dashboard_main()
+        return dashboard_main(args.command)
     elif args.command == "console":
         launch_terminal("codex", app_id="agent-desktop-console")
     elif args.command == "sessions":

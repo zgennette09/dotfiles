@@ -49,3 +49,12 @@ Codex session metadata is read from its local SQLite database using read-only
 connections; the existing app-server proxy supplies live state and subscription
 limits when available. Recorded in-progress state is labeled unverified when the
 live connection is unavailable. No credential files are accessed.
+
+### Orchestration workspace
+
+Super + Ctrl + O opens the maximized orchestration view; the dashboard also has
+an Orchestration tab. Select a root session to inspect observed agent-child edges,
+pan the graph, click nodes for metadata, and open the corresponding Codex session.
+The activity list shows recorded creation and latest activity timestamps. It
+reflects actual relationships from Codex's local thread state; if no child is
+recorded, the session is rendered alone. The overview provides the task/status list.

@@ -48,6 +48,8 @@ def install():
     link(ROOT / "instructions/AGENTS.md", HOME / ".codex/AGENTS.md")
     link(ROOT / "instructions/AGENTS.md", HOME / ".claude/CLAUDE.md")
     install_bindings()
+    link(ROOT / "desktop/agent-orchestration.desktop",
+         HOME / ".local/share/applications/agent-orchestration.desktop")
     link(ROOT / "desktop/agent-desktop.desktop",
          HOME / ".local/share/applications/agent-desktop.desktop")
     link(ROOT / "systemd/agent-desktop-crashes.service",
