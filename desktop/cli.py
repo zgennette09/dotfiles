@@ -13,9 +13,17 @@ def launch_terminal(*arguments, app_id="agent-desktop-terminal"):
                      start_new_session=True)
 
 
+def start_monitored(sessions=False):
+    socket_path = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "app-server-control/app-server-control.sock"
+    if not socket_path.is_socket():
+        subprocess.run(["codex", "app-server", "daemon", "start"], check=True)
+    command = ["codex", "agents", "--remote", "unix://"] if sessions else ["codex", "--remote", "unix://"]
+    os.execvp(command[0], command)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard", "orchestration", "bridge-status"])
+    parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard", "orchestration", "bridge-status", "monitored-client", "monitored-sessions"])
     parser.add_argument("--session", help="Select an orchestration root session")
     parser.add_argument("--pid", help="Numeric PID for a recent crash")
     args = parser.parse_args()
@@ -36,12 +44,14 @@ def main():
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", args.session):
                 parser.error("Invalid session identifier")
         return dashboard_main(args.command, args.session)
+    elif args.command in ("monitored-client", "monitored-sessions"):
+        start_monitored(sessions=args.command == "monitored-sessions")
     elif args.command == "console":
-        launch_terminal("codex", app_id="agent-desktop-console")
+        launch_terminal(sys.executable, str(Path(__file__).resolve()), "monitored-client", app_id="agent-desktop-console")
     elif args.command == "sessions":
-        launch_terminal("codex", "agents")
+        launch_terminal(sys.executable, str(Path(__file__).resolve()), "monitored-sessions")
     else:
-        launch_terminal("codex")
+        launch_terminal(sys.executable, str(Path(__file__).resolve()), "monitored-client")
 
 
 if __name__ == "__main__":

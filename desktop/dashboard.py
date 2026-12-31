@@ -17,9 +17,14 @@ from cli import launch_terminal
 from orchestration import Orchestration
 
 STATUS_COLORS = {"Running": "#83b9ac", "Needs attention": "#ebc47e",
+                 "Waiting for approval": "#f7b86d", "Waiting for input": "#91bdf4",
+                 "Waiting for approval + input": "#f7b86d",
                  "Completed": "#9ac78e", "Failed": "#f09396",
                  "Interrupted": "#b6a1c8", "Unknown": "#a0a5b1",
                  "Unverified active": "#ebc47e", "Idle": "#a0a5b1"}
+
+
+WAITING = {"Waiting for approval", "Waiting for input", "Waiting for approval + input", "Needs attention"}
 
 
 def format_time(value):
@@ -57,7 +62,7 @@ class Dashboard(QMainWindow):
         title.setObjectName("title")
         header.addWidget(title)
         header.addStretch()
-        for label, command in [("New Codex", ["launch"]), ("Sessions", ["sessions"]),
+        for label, command in [("New monitored Codex", ["launch"]), ("Sessions", ["sessions"]),
                                ("Diagnose", ["diagnose"])]:
             button = QPushButton(label)
             button.clicked.connect(lambda checked=False, c=command: self.command(c))
@@ -96,7 +101,7 @@ class Dashboard(QMainWindow):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         self.timer = QTimer(self)
-        self.timer.setInterval(15000)
+        self.timer.setInterval(2500)
         self.timer.timeout.connect(self.refresh)
         self.timer.start()
         self.refresh()
@@ -136,15 +141,31 @@ class Dashboard(QMainWindow):
         self.worker_thread = None
 
     def render(self, data):
-        if self.tasks and (data.get("collector_failed") or data.get("history_unavailable")):
+        if self.tasks and data.get("collector_failed"):
             self.status.setText("Refresh failed; displaying last successful snapshot. " + " · ".join(data["errors"]))
             return
+        if self.tasks and data.get("history_unavailable"):
+            # A history read failure need not hide authoritative daemon updates.
+            live_tasks = {task["id"]: task for task in data["tasks"]}
+            for task in self.tasks:
+                if task["id"] not in live_tasks:
+                    prior = dict(task)
+                    if prior.pop("live_owner", None) and prior["status"] in WAITING | {"Running"}:
+                        prior["status"] = "Unverified active"
+                    live_tasks[prior["id"]] = prior
+            data = dict(data, tasks=list(live_tasks.values()))
+        previous_tasks = self.tasks
         self.tasks = sorted(data["tasks"], key=lambda task: (
-            task["status"] not in ("Needs attention", "Running", "Unverified active"),
+            task["status"] not in WAITING | {"Running", "Unverified active"},
             -(task.get("updated") or 0)))
-        self.summary.setText("  ·  ".join(
-            f"{sum(task['status'] == status for task in self.tasks)} {status.lower()}"
-            for status in ("Needs attention", "Running", "Unverified active", "Completed")))
+        approval = sum("Waiting for approval" in task["status"] for task in self.tasks)
+        user_input = sum(task["status"] in ("Waiting for input", "Waiting for approval + input") for task in self.tasks)
+        self.summary.setText("  ·  ".join([
+            f"{approval} waiting for approval", f"{user_input} waiting for input",
+            f"{sum(task['status'] == 'Running' for task in self.tasks)} running",
+            f"{sum(task['status'] == 'Unverified active' for task in self.tasks)} recorded active",
+            f"{sum(task['status'] == 'Completed' for task in self.tasks)} completed",
+        ]))
         while self.quotas.count():
             item = self.quotas.takeAt(0)
             item.widget().deleteLater()
@@ -164,6 +185,15 @@ class Dashboard(QMainWindow):
             line.addWidget(bar, 1)
             line.addWidget(QLabel(f"Resets {format_time(quota['reset'])}"))
             self.quotas.addWidget(row)
+        if self.tasks != previous_tasks:
+            self.render_tasks()
+        receipts = data.get("muse_events", [])
+        self.muse.setPlainText("\n\n".join(
+            f"{event['ts']}\n{event['summary']}" + (f"\nNeeds your attention: {event['needs_zack']}" if event['needs_zack'] else "")
+            for event in receipts) or "No explicit Muse completion receipts found.")
+        self.status.setText(" · ".join(data["errors"]) or "Connected to Codex")
+
+    def render_tasks(self):
         self.table.setRowCount(len(self.tasks))
         for row, task in enumerate(self.tasks):
             values = [task["title"], task["status"], task["source"],
@@ -175,19 +205,18 @@ class Dashboard(QMainWindow):
                     item.setForeground(QColor(STATUS_COLORS.get(value, "#bfc4cf")))
                 self.table.setItem(row, column, item)
         self.orchestration.set_tasks(self.tasks)
-        receipts = data.get("muse_events", [])
-        self.muse.setPlainText("\n\n".join(
-            f"{event['ts']}\n{event['summary']}" + (f"\nNeeds your attention: {event['needs_zack']}" if event['needs_zack'] else "")
-            for event in receipts) or "No explicit Muse completion receipts found.")
-        self.status.setText(" · ".join(data["errors"]) or "Connected to Codex")
 
     def open_task(self, row, _column):
         self.open_record(self.tasks[row])
 
     def open_record(self, task):
         session = task["id"] if task["source"] == "Codex" else task.get("session_id")
-        if session:
-            launch_terminal("codex", "resume", session)
+        if session and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", session):
+            if task.get("live_owner"):
+                launch_terminal("codex", "resume", "--remote", "unix://", session)
+            else:
+                subprocess.Popen(["xdg-open", f"codex://threads/{session}"],
+                                 start_new_session=True)
 
     def closeEvent(self, event):
         self.timer.stop()

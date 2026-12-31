@@ -265,6 +265,7 @@ class Orchestration(QWidget):
         text = [
             task["title"], "",
             f"Status: {task['status']}", f"Source: {task['source']}",
+            f"Status source: {task.get('live_owner', 'Recorded history')}",
             f"Role: {task['role']}", f"Workspace: {task['cwd'] or 'Unknown'}",
             f"Parent: {parent.get('title', 'None recorded')}",
             f"Children: {len(self.children.get(self.selected, []))}",

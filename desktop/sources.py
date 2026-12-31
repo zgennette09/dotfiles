@@ -1,5 +1,6 @@
 """Bounded, read-only data collectors for the desktop dashboard."""
 from pathlib import Path
+from live_codex import daemon_snapshot
 import json
 import sqlite3
 import subprocess
@@ -104,13 +105,13 @@ def read_codex(state_path=None, history_path=None):
     return tasks
 
 
-def rpc_requests(requests, timeout=5, proxy=True):
-    """Use the existing app-server control socket via the official CLI proxy."""
+def stdio_requests(requests, timeout=5):
+    """Query quota from a short-lived app-server using its JSONL stdio transport."""
     initialize = {"id": 0, "method": "initialize", "params": {
         "clientInfo": {"name": "agent-desktop", "title": "Agent Desktop", "version": "1.0.0"},
         "capabilities": {"experimentalApi": True}}}
     results = {}
-    command = ["codex", "app-server", "proxy"] if proxy else ["codex", "app-server", "--listen", "stdio://"]
+    command = ["codex", "app-server", "--listen", "stdio://"]
     try:
         process = subprocess.Popen(command,
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -160,23 +161,51 @@ def rpc_requests(requests, timeout=5, proxy=True):
     return results
 
 
-def apply_live_status(tasks, result):
+def apply_live_status(tasks, threads):
     by_id = {task["id"]: task for task in tasks}
-    for thread in result.get("data", []):
-        task = by_id.get(thread.get("id"))
-        if not task:
+    for thread in threads:
+        thread_id = thread.get("id")
+        if not isinstance(thread_id, str):
             continue
+        task = by_id.get(thread_id)
         state = thread.get("status") or {}
         kind = state.get("type")
-        flags = {str(value).lower() for value in state.get("activeFlags", [])}
+        flags = set(state.get("activeFlags") or [])
+        # A separate daemon sees Desktop-owned threads as notLoaded.
+        # Its status is authoritative only for a session it actually owns.
+        if kind not in ("active", "idle", "systemError"):
+            continue
+        spawn = thread.get("source")
+        spawn = spawn.get("subAgent", {}) if isinstance(spawn, dict) else {}
+        spawn = spawn.get("thread_spawn", {}) if isinstance(spawn, dict) else {}
+        parent = thread.get("parentThreadId") or spawn.get("parent_thread_id")
+        if task is None:
+            task = {
+                "id": thread_id, "parent": parent, "source": "Codex",
+                "title": thread.get("name") or thread.get("agentNickname") or "Live Codex session",
+                "role": thread.get("agentRole") or thread.get("agentNickname") or "Session",
+                "cwd": thread.get("cwd") or "", "status": "Unknown",
+                "started": thread.get("createdAt") or 0, "updated": thread.get("updatedAt") or 0,
+                "swarm_events": [],
+            }
+            tasks.append(task)
+            by_id[thread_id] = task
+        elif parent and not task.get("parent"):
+            task["parent"] = parent
+        task["live_owner"] = "shared Codex daemon"
         if kind == "active":
-            task["status"] = "Needs attention" if any(
-                "approval" in value or "input" in value for value in flags
-            ) else "Running"
+            if "waitingOnApproval" in flags and "waitingOnUserInput" in flags:
+                task["status"] = "Waiting for approval + input"
+            elif "waitingOnApproval" in flags:
+                task["status"] = "Waiting for approval"
+            elif "waitingOnUserInput" in flags:
+                task["status"] = "Waiting for input"
+            else:
+                task["status"] = "Running"
         elif kind == "systemError":
             task["status"] = "Failed"
-        elif kind in ("idle", "notLoaded") and task["status"] == "Unverified active":
-            task["status"] = "Idle" if kind == "idle" else "Unknown"
+        elif kind == "idle" and task["status"] in ("Unverified active", "Unknown"):
+            task["status"] = "Idle"
 
 
 def quota_rows(result):
@@ -207,32 +236,27 @@ def collect(include_quota=True):
         tasks = []
         history_unavailable = True
         errors.append(f"Codex local history unavailable ({type(exc).__name__})")
-    requests = [{"id": 1, "method": "thread/list", "params": {
-        "limit": THREAD_LIMIT, "useStateDbOnly": True,
-        "sourceKinds": ["cli", "vscode", "exec", "appServer", "subAgent", "unknown"]}}]
     quota_stale = time.monotonic() - _quota_cache[0] >= QUOTA_CACHE_SECONDS or not _quota_cache[0]
-    if include_quota and quota_stale:
-        requests.append({"id": 2, "method": "account/rateLimits/read"})
     socket = CODEX_HOME / "app-server-control/app-server-control.sock"
-    results = rpc_requests(requests) if socket.is_socket() else {}
-    if 1 in results:
-        apply_live_status(tasks, results[1])
+    snapshot = daemon_snapshot(socket, include_quota=include_quota and quota_stale)
+    if snapshot is not None:
+        apply_live_status(tasks, snapshot["threads"])
+        errors.append(f"Shared Codex daemon connected · {snapshot['loaded']} loaded · private sessions use recorded status")
     else:
-        errors.append("Live Codex status unavailable; showing recorded turn state")
+        errors.append("Shared Codex daemon unavailable; showing recorded activity")
     if include_quota and quota_stale:
-        # A short-lived stdio server can read subscription quotas even when the
-        # desktop's own app server is private. Do not use it to infer live threads.
-        if 2 not in results:
-            results.update(rpc_requests([{"id": 2, "method": "account/rateLimits/read"}],
-                                        timeout=8, proxy=False))
-        if 2 in results:
-            _quota_cache = (time.monotonic(), quota_rows(results[2]), True)
+        quota = snapshot.get("quota") if snapshot else None
+        if quota is None:
+            quota = stdio_requests([{"id": 2, "method": "account/rateLimits/read"}],
+                                   timeout=8).get(2)
+        if quota is not None:
+            _quota_cache = (time.monotonic(), quota_rows(quota), True)
         else:
             _quota_cache = (time.monotonic(), _quota_cache[1], False)
     from bridge import attach_bridge, read_bridge, read_muse_events
     tasks = attach_bridge(tasks, read_bridge())
     return {"tasks": tasks, "muse_events": read_muse_events(), "quota": _quota_cache[1],
-            "quota_available": _quota_cache[2], "live": 1 in results,
+            "quota_available": _quota_cache[2], "live": snapshot is not None,
             "errors": errors, "history_unavailable": history_unavailable, "updated": time.time()}
 
 

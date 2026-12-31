@@ -46,9 +46,9 @@ files and unmanaged custom bindings. Reload Hyprland after installation.
 already installed on the target PC). The Caelestia launcher exposes Agent Desktop,
 and Super + Ctrl + A opens it. Refreshes occur only while the window is open.
 Codex session metadata is read from its local SQLite database using read-only
-connections; the existing app-server proxy supplies live state and subscription
-limits when available. Recorded in-progress state is labeled unverified when the
-live connection is unavailable. No credential files are accessed.
+connections. The documented local app-server WebSocket supplies live state and
+subscription limits for sessions it owns. Recorded in-progress state is labeled
+unverified for other owners. No Codex credential files are accessed.
 
 ### Orchestration workspace
 
@@ -80,3 +80,25 @@ Close Agent Desktop and its optional Codex terminal, then run
 managed crash watcher and removes this integration's links and binding block.
 It preserves unrelated user configuration and existing agent instructions.
 The initial Git commit also records the desktop configuration baseline.
+
+### Live monitoring and approvals
+
+The dashboard polls the managed Codex app-server's documented Unix WebSocket
+control endpoint approximately every 2.5 seconds while the window is open. It
+reads only loaded threads, distinguishes running, waiting for approval, waiting
+for input and idle states, and adds actual parent relationships from live
+metadata when history has not caught up. It does not attach to, resume or answer
+any session as part of observation.
+
+Use **New monitored Codex** in the dashboard, `agent-desktop launch`, or
+**Super + grave** to start a terminal session on the shared local Codex daemon
+(`codex --remote unix://`). The existing Codex daemon starts only when needed.
+Its sessions and their subagents can report verified runtime state. Open a live
+session from its node to reach the Codex terminal and respond to requests.
+
+Codex Desktop may run its own private app-server. A separate daemon reports
+such threads as not loaded; the dashboard preserves recorded activity and can
+open the original conversation via its Codex deep link. Exact pending approval
+or input status requires the server that actually owns the turn.
+
+Transport and status mapping regression tests: `python3 -B -m unittest discover -s tests`.
