@@ -58,3 +58,13 @@ pan the graph, click nodes for metadata, and open the corresponding Codex sessio
 The activity list shows recorded creation and latest activity timestamps. It
 reflects actual relationships from Codex's local thread state; if no child is
 recorded, the session is rendered alone. The overview provides the task/status list.
+
+### Muse integration
+
+The dashboard reads the existing agent-bridge ledger, verifies running tasks
+through its authenticated loopback endpoint where available, and associates
+Codex delegations with the actual Codex thread identifier recorded by the bridge.
+The Muse receipts tab displays existing explicit completion notifications from
+the notify-muse event ledger. It never sends routine notifications. Muse or
+another local agent can run `agent-desktop bridge-status` for structured status
+metadata. The existing bridge, authentication and allowlist remain in place.

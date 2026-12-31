@@ -239,4 +239,4 @@ class Orchestration(QWidget):
             f"Session ID: {task['id']}",
         ]
         self.detail.setPlainText("\n".join(text))
-        self.open.setEnabled(task["source"] == "Codex")
+        self.open.setEnabled(task["source"] == "Codex" or bool(task.get("session_id")))

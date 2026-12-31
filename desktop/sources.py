@@ -189,6 +189,8 @@ def collect(include_quota=True):
         apply_live_status(tasks, results[1])
     else:
         errors.append("Live Codex status unavailable; showing recorded turn state")
-    return {"tasks": tasks, "quota": quota_rows(results.get(2, {})),
+    from bridge import attach_bridge, read_bridge, read_muse_events
+    tasks = attach_bridge(tasks, read_bridge())
+    return {"tasks": tasks, "muse_events": read_muse_events(), "quota": quota_rows(results.get(2, {})),
             "quota_available": 2 in results, "live": 1 in results,
             "errors": errors, "updated": time.time()}

@@ -15,12 +15,16 @@ def launch_terminal(*arguments, app_id="agent-desktop-terminal"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard", "orchestration"])
+    parser.add_argument("command", choices=["launch", "console", "sessions", "diagnose", "watch-crashes", "dashboard", "orchestration", "bridge-status"])
     parser.add_argument("--pid", help="Numeric PID for a recent crash")
     args = parser.parse_args()
     if args.command == "diagnose":
         from diagnostics import diagnose
         diagnose(args.pid)
+    elif args.command == "bridge-status":
+        import json
+        from bridge import read_bridge
+        print(json.dumps(read_bridge(), indent=2))
     elif args.command == "watch-crashes":
         from diagnostics import watch
         return watch()

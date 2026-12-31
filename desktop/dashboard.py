@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView, QProgressBar,
-    QFrame, QTabWidget,
+    QFrame, QTabWidget, QTextBrowser,
 )
 from sources import collect
 from cli import launch_terminal
@@ -87,6 +87,8 @@ class Dashboard(QMainWindow):
         self.tabs.addTab(page, "Overview")
         self.orchestration = Orchestration(self.open_record, STATUS_COLORS, format_time)
         self.tabs.addTab(self.orchestration, "Orchestration")
+        self.muse = QTextBrowser()
+        self.tabs.addTab(self.muse, "Muse receipts")
         if initial_view == "orchestration":
             self.tabs.setCurrentWidget(self.orchestration)
         self.status = QLabel("")
@@ -155,14 +157,19 @@ class Dashboard(QMainWindow):
                     item.setForeground(QColor(STATUS_COLORS.get(value, "#bfc4cf")))
                 self.table.setItem(row, column, item)
         self.orchestration.set_tasks(self.tasks)
+        receipts = data.get("muse_events", [])
+        self.muse.setPlainText("\n\n".join(
+            f"{event['ts']}\n{event['summary']}" + (f"\nNeeds your attention: {event['needs_zack']}" if event['needs_zack'] else "")
+            for event in receipts) or "No explicit Muse completion receipts found.")
         self.status.setText(" · ".join(data["errors"]) or "Connected to Codex")
 
     def open_task(self, row, _column):
         self.open_record(self.tasks[row])
 
     def open_record(self, task):
-        if task["source"] == "Codex":
-            launch_terminal("codex", "resume", task["id"])
+        session = task["id"] if task["source"] == "Codex" else task.get("session_id")
+        if session:
+            launch_terminal("codex", "resume", session)
 
     def closeEvent(self, event):
         self.timer.stop()
