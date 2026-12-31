@@ -17,4 +17,5 @@ hl.bind("SUPER + grave", function()
 end)
 
 hl.bind("SUPER + CTRL + A", hl.dsp.exec_cmd("agent-desktop sessions"))
+hl.bind("SUPER + CTRL + X", hl.dsp.exec_cmd("agent-desktop diagnose"))
 -- agentic-desktop:end

@@ -48,6 +48,8 @@ def install():
     link(ROOT / "instructions/AGENTS.md", HOME / ".codex/AGENTS.md")
     link(ROOT / "instructions/AGENTS.md", HOME / ".claude/CLAUDE.md")
     install_bindings()
+    link(ROOT / "systemd/agent-desktop-crashes.service",
+         HOME / ".config/systemd/user/agent-desktop-crashes.service")
 
 
 if __name__ == "__main__":

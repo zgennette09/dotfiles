@@ -28,3 +28,14 @@ files and unmanaged custom bindings. Reload Hyprland after installation.
 
 - Super + grave: persistent Codex terminal in the dedicated agent workspace.
 - Super + Ctrl + A: open the built-in Codex session browser.
+
+### Diagnostics
+
+- Super + Ctrl + X: open a read-only Codex diagnostic task.
+- `agent-desktop diagnose --pid 1234`: investigate a recent crash.
+- To activate the crash watcher, run `systemctl --user daemon-reload` and
+  `systemctl --user enable --now agent-desktop-crashes.service`.
+  It subscribes to journal crash records for the current UID and offers an
+  actionable notification. It consumes no model quota until clicked. Journal and
+  graphical-session permissions must be available; inspect the unit journal if it
+  cannot start. Only the PID is passed to the agent.

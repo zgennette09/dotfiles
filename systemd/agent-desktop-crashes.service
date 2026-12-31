@@ -1,0 +1,12 @@
+[Unit]
+Description=Agent desktop crash notification watcher
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/agent-desktop watch-crashes
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target
