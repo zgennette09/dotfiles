@@ -1,0 +1,19 @@
+{
+    "apps": {
+        "browser": [
+            "zen-browser"
+        ],
+        "editor": [
+            "code"
+        ],
+        "fileExplorer": [
+            "thunar"
+        ],
+        "shell": [
+            "fish"
+        ],
+        "terminal": [
+            "foot"
+        ]
+    }
+}

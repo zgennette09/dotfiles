@@ -1,0 +1,56 @@
+{
+    "appearance": {
+        "transparency": {
+            "blurEnabled": false,
+            "enabled": false
+        }
+    },
+    "background": {
+        "visualiser": {
+            "blur": false,
+            "enabled": false
+        }
+    },
+    "dashboard": {
+        "resourceUpdateInterval": 2000
+    },
+    "services": {
+        "visualiserBars": 30
+    },
+    "utilities": {
+        "quickToggles": [
+            {
+                "enabled": true,
+                "id": "wifi"
+            },
+            {
+                "enabled": false,
+                "id": "bluetooth"
+            },
+            {
+                "enabled": false,
+                "id": "mic"
+            },
+            {
+                "enabled": true,
+                "id": "settings"
+            },
+            {
+                "enabled": true,
+                "id": "gameMode"
+            },
+            {
+                "enabled": true,
+                "id": "wallpaperPlaying"
+            },
+            {
+                "enabled": true,
+                "id": "dnd"
+            },
+            {
+                "enabled": false,
+                "id": "vpn"
+            }
+        ]
+    }
+}

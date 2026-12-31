@@ -1,0 +1,17 @@
+# Credentials, private keys, and local agent state
+.env
+.env.*
+!.env.example
+auth.json
+credentials.json
+.credentials.json
+*token*
+*.pem
+*.key
+*.sqlite*
+*.jsonl
+*.log
+*.bak
+__pycache__/
+.cache/
+state/
