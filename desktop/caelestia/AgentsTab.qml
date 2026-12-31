@@ -10,6 +10,8 @@ import qs.services
 Item {
     id: root
 
+    property string agentChoice: "auto"
+
     objectName: "dashboardAgents"
     implicitWidth: 570
     implicitHeight: content.implicitHeight
@@ -95,13 +97,13 @@ Item {
                     font: Tokens.font.title.small
                 }
                 StyledText {
-                    visible: !AgentStatus.available || !AgentStatus.snapshot.quota.length
-                    text: "Usage unavailable"
+                    visible: !AgentStatus.available || !AgentStatus.snapshot.quotaAvailable
+                    text: "Codex usage unavailable or cached"
                     color: Colours.palette.onSurfaceVariant
                 }
                 StyledText {
-                    visible: AgentStatus.available && AgentStatus.snapshot.quota.length > 0 && !AgentStatus.snapshot.quotaAvailable
-                    text: "Last available usage"
+                    visible: !AgentStatus.available || !AgentStatus.snapshot.agyQuotaAvailable
+                    text: "Antigravity usage unavailable or cached"
                     color: Colours.palette.onSurfaceVariant
                 }
                 Repeater {
@@ -112,8 +114,9 @@ Item {
                         spacing: Tokens.spacing.medium
 
                         StyledText {
-                            Layout.preferredWidth: 124
-                            text: String(modelData.name) + " · " + (modelData.window >= 1440 ?
+                            Layout.preferredWidth: 178
+                            text: (modelData.provider === "Antigravity" ? "AGY · " + String(modelData.name).replace(" Models", "") :
+                                (String(modelData.name).toLowerCase() === "codex" ? "Codex" : "Codex · " + modelData.name)) + " · " + (modelData.window >= 1440 ?
                                 (modelData.window / 1440).toFixed(1).replace(/\.0$/, "") + "d" :
                                 (modelData.window / 60).toFixed(1).replace(/\.0$/, "") + "h")
                             elide: Text.ElideRight
@@ -153,6 +156,54 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
+            spacing: Tokens.spacing.small
+            Action {
+                label: AgentStatus.snapshot.preferredProvider === "antigravity" ? "Auto · AGY" : "Auto · Codex"
+                icon: "auto_awesome"
+                selected: root.agentChoice === "auto"
+                onClicked: root.agentChoice = "auto"
+            }
+            Action {
+                label: "Codex"
+                icon: "smart_toy"
+                selected: root.agentChoice === "codex"
+                onClicked: root.agentChoice = "codex"
+            }
+            Action {
+                label: "Antigravity"
+                icon: "smart_toy"
+                selected: root.agentChoice === "antigravity"
+                onClicked: root.agentChoice = "antigravity"
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Tokens.spacing.small
+            Action {
+                label: "New"
+                icon: "add"
+                onClicked: AgentStatus.launch("launch", root.agentChoice)
+            }
+            Action {
+                label: "Diagnose"
+                icon: "build"
+                onClicked: AgentStatus.launch("diagnose", root.agentChoice)
+            }
+            Action {
+                label: "Sessions"
+                icon: "history"
+                onClicked: AgentStatus.launch("sessions", root.agentChoice)
+            }
+            Action {
+                label: "AGY app"
+                icon: "open_in_new"
+                onClicked: AgentStatus.launch("antigravity-app", "antigravity")
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
             StyledText {
                 Layout.fillWidth: true
                 text: "Sessions"
@@ -168,7 +219,7 @@ Item {
         Flickable {
             id: sessions
             Layout.fillWidth: true
-            implicitHeight: Math.min(280, Math.max(64, sessionList.implicitHeight))
+            implicitHeight: Math.min(210, Math.max(64, sessionList.implicitHeight))
             contentHeight: sessionList.implicitHeight
             contentWidth: width
             clip: true
@@ -220,7 +271,7 @@ Item {
                                     }
                                     StyledText {
                                         Layout.fillWidth: true
-                                        text: group.modelData.root.title
+                                        text: (group.modelData.root.source === "Antigravity" ? "AGY · " : "") + group.modelData.root.title
                                         font: Tokens.font.title.small
                                         elide: Text.ElideRight
                                     }
@@ -312,11 +363,12 @@ Item {
         id: action
         required property string label
         required property string icon
+        property bool selected: false
         signal clicked()
         implicitWidth: actionLayout.implicitWidth + Tokens.padding.medium * 2
         implicitHeight: actionLayout.implicitHeight + Tokens.padding.small * 2
         radius: Tokens.rounding.full
-        color: Colours.tPalette.surfaceContainer
+        color: action.selected ? Colours.palette.secondaryContainer : Colours.tPalette.surfaceContainer
 
         StateLayer {
             radius: action.radius
@@ -328,12 +380,12 @@ Item {
             spacing: Tokens.spacing.small
             MaterialIcon {
                 text: action.icon
-                color: Colours.palette.primary
+                color: action.selected ? Colours.palette.onSecondaryContainer : Colours.palette.primary
                 fontStyle: Tokens.font.icon.small
             }
             StyledText {
                 text: action.label
-                color: Colours.palette.primary
+                color: action.selected ? Colours.palette.onSecondaryContainer : Colours.palette.primary
             }
         }
     }

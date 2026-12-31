@@ -25,6 +25,7 @@ def managed_links(home=HOME):
         if skill.is_dir():
             yield skill, home / ".agents/skills" / skill.name
             yield skill, home / ".claude/skills" / skill.name
+            yield skill, home / ".gemini/config/skills" / skill.name
     for target in (".agents/AGENTS.md", ".codex/AGENTS.md", ".claude/CLAUDE.md"):
         yield ROOT / "instructions/AGENTS.md", home / target
     for name in ("agent-desktop.desktop", "agent-orchestration.desktop"):

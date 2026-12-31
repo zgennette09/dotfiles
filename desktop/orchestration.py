@@ -299,7 +299,7 @@ class Orchestration(QWidget):
             text += [f"Agent path: {task['agent_path']}"]
         session = task["id"] if task["source"] == "Codex" else task.get("session_id")
         self.detail_base = text
-        self.activity_wanted = (session, task.get("updated")) if session else None
+        self.activity_wanted = (session, task.get("updated")) if session and task.get("provider") != "Antigravity" else None
         self.render_activity()
         self.start_activity()
         self.open.setEnabled(task["source"] == "Codex" or bool(task.get("session_id")))

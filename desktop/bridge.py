@@ -84,7 +84,7 @@ def read_bridge(tasks_dir=None, live=True):
             status = bridge_display_status(state)
         tool = str(record.get("tool", "Agent"))
         task = {
-            "id": "bridge:" + task_id, "parent": None, "source": "Muse bridge",
+            "id": "bridge:" + task_id, "parent": None, "source": "Muse bridge", "provider": "Antigravity" if tool == "antigravity" else "Codex",
             "title": f"{tool.capitalize()} delegation · {task_id[:7]}", "role": tool,
             "status": status, "cwd": record.get("cwd") or "",
             "started": record.get("started_at") or 0,

@@ -51,6 +51,7 @@ def status_snapshot(data):
     for group in ordered:
         group.pop("updated")
         group.pop("priority")
+    agy = data.get("antigravity", {})
     return {
         "connected": bool(data.get("live")),
         "historyAvailable": not bool(data.get("history_unavailable")),
@@ -58,7 +59,11 @@ def status_snapshot(data):
         "waiting": sum(task["status"] in WAITING for task in tasks),
         "recorded": sum(task["status"] == "Unverified active" for task in tasks),
         "groups": ordered[:8],
-        "quota": data.get("quota", [])[:4],
+        "quota": data.get("quota", [])[:4] + agy.get("quota", [])[:4],
+        "agyInstalled": agy.get("installed", False),
+        "agyQuotaAvailable": agy.get("quotaAvailable", False),
+        "agySessionsAvailable": agy.get("sessionsAvailable", False),
+        "preferredProvider": data.get("preferred_provider", "codex"),
         "quotaAvailable": data.get("quota_available", False),
     }
 

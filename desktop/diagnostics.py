@@ -32,20 +32,26 @@ def diagnostic_prompt(pid=None):
     return base + " Ask which symptom to investigate if it is unclear; inspect failed services only as relevant."
 
 
-def diagnose(pid=None):
-    from cli import launch_terminal
-    launch_terminal("codex", "--sandbox", "read-only", diagnostic_prompt(pid))
+def diagnose(pid=None, provider="auto"):
+    from cli import launch_terminal, selected_provider
+    if selected_provider(provider) == "antigravity":
+        from antigravity import subscription_env
+        from providers import antigravity_command
+        launch_terminal(*antigravity_command(diagnostic=diagnostic_prompt(pid)), env=subscription_env())
+    else:
+        launch_terminal("codex", "--sandbox", "read-only", diagnostic_prompt(pid))
 
 
 def notify_crash(pid):
     try:
         result = subprocess.run(
             ["notify-send", "--app-name=Agent Desktop", "--icon=dialog-error",
-             "--expire-time=45000", "--action=diagnose=Diagnose with Codex",
+             "--expire-time=45000", "--action=auto=Diagnose (auto)",
+             "--action=codex=Codex", "--action=antigravity=Antigravity",
              "Application crash detected", f"Process {pid} crashed. Open a read-only investigation."],
             capture_output=True, text=True, timeout=65, check=False)
-        if result.returncode == 0 and result.stdout.strip() == "diagnose":
-            diagnose(pid)
+        if result.returncode == 0 and result.stdout.strip() in ("auto", "codex", "antigravity"):
+            diagnose(pid, result.stdout.strip())
     except (OSError, subprocess.TimeoutExpired):
         pass
 

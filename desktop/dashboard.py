@@ -10,7 +10,7 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView, QProgressBar,
-    QFrame, QTabWidget, QTextBrowser,
+    QFrame, QTabWidget, QTextBrowser, QComboBox,
 )
 from qt_snapshot import SnapshotMonitor
 from cli import launch_terminal
@@ -49,11 +49,18 @@ class Dashboard(QMainWindow):
         title.setObjectName("title")
         header.addWidget(title)
         header.addStretch()
-        for label, command in [("New monitored Codex", ["launch"]), ("Sessions", ["sessions"]),
-                               ("Diagnose", ["diagnose"])]:
+        self.provider = QComboBox()
+        for label, key in [("Auto (Codex default)", "auto"), ("Codex", "codex"), ("Antigravity", "antigravity")]:
+            self.provider.addItem(label, key)
+        header.addWidget(self.provider)
+        for label, command in [("New agent", "launch"), ("Sessions", "sessions"),
+                               ("Diagnose", "diagnose")]:
             button = QPushButton(label)
-            button.clicked.connect(lambda checked=False, c=command: self.command(c))
+            button.clicked.connect(lambda checked=False, c=command: self.command([c, "--agent", self.provider.currentData()]))
             header.addWidget(button)
+        agy_app = QPushButton("Antigravity app")
+        agy_app.clicked.connect(lambda: self.command(["antigravity-app"]))
+        header.addWidget(agy_app)
         refresh = QPushButton("Refresh")
         refresh.clicked.connect(self.refresh)
         header.addWidget(refresh)
@@ -140,15 +147,24 @@ class Dashboard(QMainWindow):
         while self.quotas.count():
             item = self.quotas.takeAt(0)
             item.widget().deleteLater()
+        agy = data.get("antigravity", {})
+        route = data.get("preferred_provider", "codex")
+        self.provider.setItemText(0, "Auto (Antigravity fallback)" if route == "antigravity" else "Auto (Codex default)")
         if not data.get("quota_available", False) and data["quota"]:
-            self.quotas.addWidget(QLabel("Quota snapshot is cached; live refresh unavailable."))
+            self.quotas.addWidget(QLabel("Codex usage cached; live refresh unavailable."))
         if not data["quota"]:
             self.quotas.addWidget(QLabel("Codex subscription quota unavailable; use the Codex usage panel."))
-        for quota in data["quota"]:
+        if not agy.get("quotaAvailable"):
+            self.quotas.addWidget(QLabel("Antigravity usage cached" if agy.get("quota") else "Antigravity subscription usage unavailable"))
+        for quota in data["quota"] + agy.get("quota", []):
             row = QWidget()
             line = QHBoxLayout(row)
             line.setContentsMargins(0, 0, 0, 0)
-            label = QLabel(f"{quota['name']} · {quota['window'] or '?'} min")
+            provider = quota.get("provider", "Codex")
+            window = quota.get("window")
+            duration = f"{window / 1440:g}d" if window and window >= 1440 else f"{window / 60:g}h" if window else "?"
+            detail = f" · {quota['name']}" if provider == "Antigravity" or quota["name"].lower() != "codex" else ""
+            label = QLabel(f"{provider}{detail} · {duration}")
             bar = QProgressBar()
             bar.setValue(max(0, min(100, round(quota["used"]))))
             bar.setFormat("%p% used")
@@ -162,7 +178,8 @@ class Dashboard(QMainWindow):
         self.muse.setPlainText("\n\n".join(
             f"{event['ts']}\n{event['summary']}" + (f"\nNeeds your attention: {event['needs_zack']}" if event['needs_zack'] else "")
             for event in receipts) or "No explicit Muse completion receipts found.")
-        self.status.setText(" · ".join(data["errors"]) or "Connected to Codex")
+        agy_status = "Antigravity saved sessions available" if agy.get("sessionsAvailable") else "Antigravity saved sessions unavailable"
+        self.status.setText(" · ".join([*data["errors"], agy_status]))
 
     def render_tasks(self):
         self.table.setRowCount(len(self.tasks))
@@ -182,6 +199,12 @@ class Dashboard(QMainWindow):
 
     def open_record(self, task):
         session = task["id"] if task["source"] == "Codex" else task.get("session_id")
+        if task.get("provider") == "Antigravity":
+            from antigravity import SESSION_ID, subscription_env
+            from providers import antigravity_command
+            if session and SESSION_ID.fullmatch(session):
+                launch_terminal(*antigravity_command(session=session), env=subscription_env())
+            return
         if session and re.fullmatch(r"[A-Za-z0-9_-]{1,100}", session):
             if task.get("live_owner"):
                 launch_terminal("codex", "resume", "--remote", "unix://", session)
@@ -251,7 +274,7 @@ def main(view="dashboard", session=None):
                 request = bytes(socket.readAll()).decode(errors="replace").strip()
                 requested_view, _, requested_session = request.partition(":")
                 if requested_view in ("dashboard", "orchestration"):
-                    selected = requested_session if re.fullmatch(r"(?:[A-Za-z0-9_-]{1,100}|bridge:[0-9a-f]{16})", requested_session) else None
+                    selected = requested_session if re.fullmatch(r"(?:[A-Za-z0-9_-]{1,100}|bridge:[0-9a-f]{16}|agy:[0-9a-fA-F-]{36})", requested_session) else None
                     window.show_view(requested_view, selected)
                     socket.write(b"ok")
                     socket.flush()

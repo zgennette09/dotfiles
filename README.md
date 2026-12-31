@@ -26,12 +26,12 @@ The integration is provided by the repository's `bin/agent-desktop` launcher. Ru
 Hyprland user binding block. The installer preserves pre-existing agent instruction
 files and unmanaged custom bindings. Reload Hyprland after installation.
 
-- Super + grave: persistent Codex terminal in the dedicated agent workspace.
-- Super + Ctrl + A: open the built-in Codex session browser.
+- Super + grave: persistent agent terminal in the dedicated agent workspace.
+- Super + Ctrl + A: open Agent Desktop.
 
 ### Diagnostics
 
-- Super + Ctrl + X: open a read-only Codex diagnostic task.
+- Super + Ctrl + X: open an investigative diagnostic using automatic provider selection.
 - `agent-desktop diagnose --pid 1234`: investigate a recent crash.
 - To activate the crash watcher, run `systemctl --user daemon-reload` and
   `systemctl --user enable --now agent-desktop-crashes.service`.
@@ -39,6 +39,28 @@ files and unmanaged custom bindings. Reload Hyprland after installation.
   actionable notification. It consumes no model quota until clicked. Journal and
   graphical-session permissions must be available; inspect the unit journal if it
   cannot start. Only the PID is passed to the agent.
+
+### Agent provider selection
+
+Choose **Auto**, **Codex**, or **Antigravity** in the Qt dashboard or the native
+Caelestia Agents tab. The selection applies to New, Sessions and Diagnose.
+Auto prefers Codex and creates new Antigravity sessions when fresh Codex quota
+indicates exhaustion and Antigravity has a fresh available subscription bucket.
+Explicit provider choices override Auto. Running sessions keep their provider.
+
+- `agent-desktop launch --agent antigravity`: open the Antigravity CLI in Foot.
+- `agent-desktop diagnose --agent antigravity`: start a sandboxed plan-mode diagnostic.
+- `agent-desktop sessions --agent codex`: open the shared Codex session browser.
+- `agent-desktop antigravity-app`: open the native Antigravity application.
+
+Antigravity CLI launches use the signed-in account and session-scoped settings
+that disable Google One credit overage. The collector uses `agy usage --json`
+about every two minutes and `agy conversations list` about every 30 seconds.
+The overview and orchestration graph show saved Antigravity conversations;
+verified live subagent and approval tracking currently comes from the Codex
+shared daemon and existing bridge. Antigravity's native Agent View provides its
+own conversation and attention list. Shared skills are linked into
+`~/.gemini/config/skills` by the installer.
 
 ### Dashboard
 
@@ -56,7 +78,7 @@ unverified for other owners. No Codex credential files are accessed.
 
 Super + Ctrl + O opens the maximized orchestration view; the dashboard also has
 an Orchestration tab. Select a root session to inspect observed agent-child edges,
-pan the graph, click nodes for metadata, and open the corresponding Codex session.
+pan the graph, click nodes for metadata, and open the corresponding agent session.
 The activity list shows recorded creation and latest activity timestamps. It
 reflects actual relationships from Codex's local thread state; if no child is
 recorded, the session is rendered alone. The overview provides the task/status list.
@@ -92,8 +114,9 @@ for input and idle states, and adds actual parent relationships from live
 metadata when history has not caught up. It does not attach to, resume or answer
 any session as part of observation.
 
-Use **New monitored Codex** in the dashboard, `agent-desktop launch`, or
-**Super + grave** to start a terminal session on the shared local Codex daemon
+Select **Codex** and **New agent** in the dashboard, use
+`agent-desktop launch --agent codex`, or use the default automatic selection
+to start a terminal session on the shared local Codex daemon
 (`codex --remote unix://`). The existing Codex daemon starts only when needed.
 Its sessions and their subagents can report verified runtime state. Open a live
 session from its node to reach the Codex terminal and respond to requests.

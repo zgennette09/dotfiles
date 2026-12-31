@@ -219,6 +219,7 @@ def quota_rows(result):
             if isinstance(value, dict) and isinstance(value.get("usedPercent"), (int, float)):
                 rows.append({
                     "name": bucket.get("limitName") or label,
+                    "provider": "Codex", "limit_id": bucket.get("limitId") or label,
                     "window": value.get("windowDurationMins"),
                     "used": value["usedPercent"],
                     "reset": value.get("resetsAt"),
@@ -254,9 +255,17 @@ def collect(include_quota=True, allow_quota_fallback=True):
         else:
             _quota_cache = (time.monotonic(), _quota_cache[1], False)
     from bridge import attach_bridge, read_bridge, read_muse_events
-    tasks = attach_bridge(tasks, read_bridge())
+    from antigravity import monitor
+    from providers import choose_provider
+    agy = monitor.snapshot()
+    tasks = attach_bridge(tasks + agy["sessions"], read_bridge())
+    checked_at = time.time() - (time.monotonic() - _quota_cache[0]) if _quota_cache[0] else 0
+    provider_data = {"quota": _quota_cache[1], "quota_available": _quota_cache[2],
+                     "quota_checked_at": checked_at, "antigravity": agy}
     return {"tasks": tasks, "muse_events": read_muse_events(), "quota": _quota_cache[1],
-            "quota_available": _quota_cache[2], "live": snapshot is not None,
+            "quota_available": _quota_cache[2], "quota_checked_at": checked_at,
+            "antigravity": agy, "preferred_provider": choose_provider("auto", provider_data),
+            "live": snapshot is not None,
             "errors": errors, "history_unavailable": history_unavailable, "updated": time.time()}
 
 
