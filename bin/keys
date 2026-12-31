@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Quick reference for the installed Caelestia Hyprland bindings."""
+
+import argparse
+import shutil
+import sys
+from itertools import zip_longest
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--all", action="store_true", help="include advanced bindings and alternatives")
+args = parser.parse_args()
+
+sections = [
+    ("APPLICATIONS", [
+        ("Tap left Super", "Application launcher"),
+        ("Super + T", "Terminal (Foot)"),
+        ("Super + W", "Browser (Zen)"),
+        ("Super + C", "Editor (VS Code)"),
+        ("Super + E", "Files (Thunar)"),
+        ("Super + Q", "Close focused window"),
+    ]),
+    ("AI AGENTS", [
+        ("Super + `", "Toggle monitored Codex console"),
+        ("Super + Ctrl + A", "Agent dashboard"),
+        ("Super + Ctrl + O", "Visual orchestration workspace"),
+        ("Super + Ctrl + X", "AI system diagnostics"),
+        ("Click agent-tree icon", "Native Caelestia Agents tab"),
+    ]),
+    ("WINDOWS", [
+        ("Super + arrows", "Focus adjacent window"),
+        ("Super + Shift + arrows", "Move window"),
+        ("Super + Alt + Space", "Toggle floating"),
+        ("Super + F", "Fullscreen"),
+        ("Super + Alt + F", "Maximize"),
+        ("Super + left drag", "Move window"),
+        ("Super + right drag", "Resize window"),
+        ("Alt + Tab", "Cycle windows in group"),
+    ]),
+    ("WORKSPACES", [
+        ("Super + 1–9, 0", "Go to workspace 1–10"),
+        ("Super + Alt + 1–9, 0", "Move window to workspace"),
+        ("Super + Shift + 1–9, 0", "Move window silently"),
+        ("Super + scroll up/down", "Previous/next workspace"),
+        ("Super + S", "Show/hide scratchpad"),
+        ("Super + Alt + S", "Send window to scratchpad"),
+    ]),
+    ("DESKTOP & UTILITIES", [
+        ("Super + K", "Show all shell panels"),
+        ("Super + N", "Toggle sidebar"),
+        ("Super + V", "Clipboard history"),
+        ("Super + .", "Emoji picker"),
+        ("Print", "Screenshot to clipboard"),
+        ("Super + Shift + S", "Screenshot region"),
+        ("Super + L", "Lock screen"),
+        ("Ctrl + Alt + Delete", "Session/power menu"),
+    ]),
+    ("MEDIA", [
+        ("Volume up/down", "Adjust volume by 10%"),
+        ("Mute / Mic mute", "Toggle speaker / mic mute"),
+        ("Brightness up/down", "Adjust brightness"),
+        ("Play/Pause, Next, Prev", "Media controls"),
+    ]),
+]
+
+advanced = [
+    ("ADVANCED WINDOW ACTIONS", [
+        ("Super + P", "Pin window"),
+        ("Super + Alt + \\", "Picture-in-picture"),
+        ("Ctrl + Super + \\", "Center window"),
+        ("Ctrl + Super + Alt + \\", "Resize to 55×70%, center"),
+        ("Super + - / =", "Decrease/increase width"),
+        ("Super + Alt + ← / →", "Decrease/increase width"),
+        ("Super + Shift + - / =", "Decrease/increase height"),
+        ("Super + Alt + ↑ / ↓", "Decrease/increase height"),
+        ("Super + Z / X + left drag", "Move / resize window"),
+    ]),
+    ("WINDOW GROUPS", [
+        ("Alt + Tab", "Next window in group"),
+        ("Shift + Alt + Tab", "Previous window in group"),
+        ("Ctrl + Alt + Tab", "Next group"),
+        ("Ctrl + Shift + Alt + Tab", "Previous group"),
+        ("Super + ,", "Toggle group"),
+        ("Super + Shift + ,", "Lock group"),
+        ("Super + U", "Remove window from group"),
+    ]),
+    ("WORKSPACE ALTERNATIVES", [
+        ("Ctrl + Super + 1–9, 0", "Go to workspace group"),
+        ("Ctrl + Super + Alt + 1–9, 0", "Move window to group"),
+        ("Ctrl + Super + scroll up/down", "Previous/next group"),
+        ("Super + Page Up/Down", "Previous/next workspace"),
+        ("Ctrl + Super + ← / →", "Previous/next workspace"),
+        ("Super + Alt + scroll up/down", "Move to prev/next workspace"),
+        ("Super + Alt + Page Up/Down", "Move to prev/next workspace"),
+        ("Ctrl + Super + Shift + ← / →", "Move to prev/next workspace"),
+        ("Ctrl + Super + Shift + ↑", "Send window to scratchpad"),
+        ("Ctrl + Super + Shift + ↓", "Take window out of scratchpad"),
+    ]),
+    ("SPECIAL WORKSPACES", [
+        ("Ctrl + Shift + Esc", "System monitor"),
+        ("Super + M", "Music"),
+        ("Super + D", "Communication"),
+        ("Super + R", "Todo list"),
+    ]),
+    ("UTILITIES & SESSION", [
+        ("Ctrl + Alt + V", "Audio settings"),
+        ("Ctrl + Alt + C", "Clear notifications"),
+        ("Super + Alt + V", "Delete clipboard item"),
+        ("Ctrl + Shift + Alt + V", "Paste latest clipboard item"),
+        ("Super + Shift + C", "Color picker"),
+        ("Ctrl + Alt + R", "Toggle screen recording"),
+        ("Super + Alt + R", "Record with sound"),
+        ("Super + Shift + Alt + R", "Record region"),
+        ("Super + Alt + L", "Restore shell lock screen"),
+        ("Super + Shift + L", "Suspend then hibernate"),
+        ("Ctrl + Super + Alt + R", "Restart Caelestia Shell"),
+        ("Ctrl + Super + Shift + R", "Stop Caelestia Shell"),
+        ("Super + Alt + F12", "Test notification"),
+    ]),
+    ("MEDIA ALTERNATIVES", [
+        ("Ctrl + Super + Space", "Play/pause"),
+        ("Ctrl + Super + =", "Next track"),
+        ("Ctrl + Super + -", "Previous track"),
+        ("Ctrl + Super + Backspace", "Stop playback"),
+        ("Super + Shift + M", "Toggle volume mute"),
+        ("Media Stop", "Stop playback"),
+    ]),
+    ("TOUCHPAD", [
+        ("4-finger swipe left/right", "Switch workspaces"),
+        ("3-finger swipe up/down", "Toggle scratchpad"),
+        ("4-finger swipe down", "Suspend then hibernate"),
+    ]),
+]
+
+use_color = sys.stdout.isatty()
+reset = "\033[0m" if use_color else ""
+heading = "\033[1;36m" if use_color else ""
+key_color = "\033[1;33m" if use_color else ""
+
+def format_sections(groups):
+    key_width = max(len(key) for _, rows in groups for key, _ in rows)
+    lines = []
+    for title, rows in groups:
+        if lines:
+            lines.append(("", ""))
+        lines.append((title, f"{heading}{title}{reset}"))
+        for key, action in rows:
+            plain = f"  {key:<{key_width}}  {action}"
+            colored = f"  {key_color}{key:<{key_width}}{reset}  {action}"
+            lines.append((plain, colored))
+    return lines
+
+def print_sections(groups):
+    # Keep related shortcuts together and balance the two columns.
+    row_counts = [len(rows) + 2 for _, rows in groups]
+    split = min(
+        range(1, len(groups)),
+        key=lambda index: abs(sum(row_counts[:index]) - sum(row_counts[index:])),
+    )
+    left = format_sections(groups[:split])
+    right = format_sections(groups[split:])
+    left_width = max(len(plain) for plain, _ in left)
+    right_width = max(len(plain) for plain, _ in right)
+    terminal_width = shutil.get_terminal_size((80, 24)).columns
+
+    if terminal_width >= left_width + right_width + 4:
+        for (left_plain, left_text), (_, right_text) in zip_longest(
+            left, right, fillvalue=("", "")
+        ):
+            print((left_text + " " * (left_width - len(left_plain) + 4) + right_text).rstrip())
+    else:
+        for _, line in format_sections(groups):
+            print(line)
+
+print(f"{heading}CAELESTIA / HYPRLAND SHORTCUTS{reset}  ·  Super = Windows key")
+print()
+print_sections(sections + advanced if args.all else sections)
+print()
+print("Scratchpad: Super + Alt + S to send this terminal; Super + S to show/hide.")
+print("Agents tab: caelestia shell ipc agents open")
+if not args.all:
+    print("More shortcuts, alternatives and gestures: keys --all")
