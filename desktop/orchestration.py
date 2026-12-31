@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QSplitter, QListWidget, QListWidgetItem, QTextBrowser,
 )
 from pathlib import Path
+from sources import read_activity
 
 NODE_WIDTH, NODE_HEIGHT = 245, 104
 X_GAP, Y_GAP = 42, 28
@@ -104,12 +105,19 @@ class Orchestration(QWidget):
         self.children = {}
         self.roots = []
         self.selected = None
+        self.displayed_root = None
         root = QVBoxLayout(self)
         tools = QHBoxLayout()
         tools.addWidget(QLabel("Session"))
         self.picker = QComboBox()
         self.picker.currentIndexChanged.connect(self.redraw)
         tools.addWidget(self.picker, 1)
+        zoom_out = QPushButton("−")
+        zoom_out.clicked.connect(lambda: self.view.scale(0.8, 0.8))
+        tools.addWidget(zoom_out)
+        zoom_in = QPushButton("+")
+        zoom_in.clicked.connect(lambda: self.view.scale(1.25, 1.25))
+        tools.addWidget(zoom_in)
         fit = QPushButton("Fit graph")
         fit.clicked.connect(self.fit)
         tools.addWidget(fit)
@@ -160,6 +168,11 @@ class Orchestration(QWidget):
 
     def redraw(self):
         root = self.picker.currentData()
+        same_root = root == self.displayed_root
+        previous = self.selected if same_root else root
+        previous_transform = self.view.transform()
+        previous_center = self.view.mapToScene(self.view.viewport().rect().center())
+        self.displayed_root = root
         self.scene.clear()
         self.timeline.clear()
         self.selected = None
@@ -188,7 +201,7 @@ class Orchestration(QWidget):
         for node, (x, y) in coords.items():
             graphic = Node(self.by_id[node], x, y, self.colors)
             self.scene.addItem(graphic)
-            if node == root:
+            if node == (previous if previous in positions else root):
                 graphic.setSelected(True)
         self.scene.setSceneRect(self.scene.itemsBoundingRect().adjusted(-24, -24, 24, 24))
         events = []
@@ -202,7 +215,11 @@ class Orchestration(QWidget):
             item = QListWidgetItem(f"{self.format_time(timestamp)} · {description}\n{compact(self.by_id[node]['title'], 48)}")
             item.setData(Qt.ItemDataRole.UserRole, node)
             self.timeline.addItem(item)
-        self.fit()
+        if same_root:
+            self.view.setTransform(previous_transform)
+            self.view.centerOn(previous_center)
+        else:
+            self.fit()
 
     def fit(self):
         if self.scene.items():
@@ -238,5 +255,13 @@ class Orchestration(QWidget):
             f"Last recorded activity: {self.format_time(task['updated'])}", "",
             f"Session ID: {task['id']}",
         ]
+        session = task["id"] if task["source"] == "Codex" else task.get("session_id")
+        if session:
+            activity, changed = read_activity(session)
+            if changed:
+                text += ["", "Recorded file changes", *changed]
+            if activity:
+                text += ["", "Recent recorded activity"] + [
+                    f"{self.format_time(ts)} · {kind}" for ts, kind in activity[:12]]
         self.detail.setPlainText("\n".join(text))
         self.open.setEnabled(task["source"] == "Codex" or bool(task.get("session_id")))

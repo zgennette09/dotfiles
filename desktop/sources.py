@@ -210,3 +210,32 @@ def collect(include_quota=True):
     return {"tasks": tasks, "muse_events": read_muse_events(), "quota": _quota_cache[1],
             "quota_available": _quota_cache[2], "live": 1 in results,
             "errors": errors, "updated": time.time()}
+
+
+def read_activity(thread_id, history_path=None):
+    """Extract bounded tool activity and recorded changed paths for one thread."""
+    history_path = history_path or CODEX_HOME / "thread_history_1.sqlite"
+    try:
+        with connect(history_path) as history:
+            items = history.execute(
+                """SELECT item_type, created_at_ms, item_json FROM thread_items
+                   WHERE thread_id=? AND item_type IN ('fileChange','commandExecution',
+                   'mcpToolCall','webSearch','collabAgentToolCall','agentMessage')
+                   ORDER BY rollout_ordinal DESC LIMIT 25""", (thread_id,)).fetchall()
+    except (OSError, sqlite3.Error):
+        return [], []
+    activities = []
+    changed = []
+    for item in items:
+        activities.append((item["created_at_ms"] / 1000 if item["created_at_ms"] else None,
+                           item["item_type"]))
+        if item["item_type"] == "fileChange":
+            try:
+                record = json.loads(item["item_json"])
+                for change in record.get("changes", []):
+                    path = change.get("path")
+                    if isinstance(path, str) and path not in changed:
+                        changed.append(path[:300])
+            except (ValueError, TypeError, AttributeError):
+                continue
+    return activities, changed

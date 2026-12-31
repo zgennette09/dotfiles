@@ -68,3 +68,7 @@ The Muse receipts tab displays existing explicit completion notifications from
 the notify-muse event ledger. It never sends routine notifications. Muse or
 another local agent can run `agent-desktop bridge-status` for structured status
 metadata. The existing bridge, authentication and allowlist remain in place.
+
+Select a node to see its recent recorded tool activity and changed file paths
+when Codex history contains file-change records. Graph pan, zoom and selection
+are preserved during refreshes of the same session.
