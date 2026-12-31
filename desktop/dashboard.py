@@ -1,10 +1,10 @@
 """On-demand, native Qt agent command center."""
 import datetime
-import json
 from pathlib import Path
 import subprocess
 import sys
-from PySide6.QtCore import QObject, QThread, QTimer, Signal, Qt
+from PySide6.QtCore import QObject, QThread, QTimer, Signal, Qt, QStandardPaths
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
@@ -99,6 +99,16 @@ class Dashboard(QMainWindow):
         self.timer.timeout.connect(self.refresh)
         self.timer.start()
         self.refresh()
+
+    def show_view(self, view):
+        if view == "orchestration":
+            self.tabs.setCurrentWidget(self.orchestration)
+            self.showMaximized()
+        else:
+            self.tabs.setCurrentIndex(0)
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
     def command(self, arguments):
         subprocess.Popen([str(Path(__file__).resolve().parents[1] / "bin/agent-desktop"), *arguments],
@@ -204,12 +214,45 @@ def main(view="dashboard"):
     app.setDesktopFileName("agent-desktop")
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
+    runtime = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation)
+    socket_name = str(Path(runtime) / "agent-desktop.sock")
+    client = QLocalSocket()
+    client.connectToServer(socket_name)
+    if client.waitForConnected(250):
+        client.write(view.encode())
+        client.flush()
+        client.waitForBytesWritten(250)
+        client.disconnectFromServer()
+        return 0
+    server = QLocalServer()
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+    if not server.listen(socket_name):
+        QLocalServer.removeServer(socket_name)
+        if not server.listen(socket_name):
+            print("Unable to acquire the Agent Desktop window socket", file=sys.stderr)
+            return 1
     window = Dashboard(view)
-    if view == "orchestration":
-        window.showMaximized()
-    else:
-        window.show()
-    return app.exec()
+
+    def handle_connection():
+        while server.hasPendingConnections():
+            peer = server.nextPendingConnection()
+
+            def read_view(socket=peer):
+                request = bytes(socket.readAll()).decode(errors="replace").strip()
+                if request in ("dashboard", "orchestration"):
+                    window.show_view(request)
+                socket.disconnectFromServer()
+
+            peer.readyRead.connect(read_view)
+            peer.disconnected.connect(peer.deleteLater)
+            if peer.bytesAvailable():
+                read_view()
+
+    server.newConnection.connect(handle_connection)
+    window.show_view(view)
+    result = app.exec()
+    server.close()
+    return result
 
 
 if __name__ == "__main__":

@@ -72,3 +72,11 @@ metadata. The existing bridge, authentication and allowlist remain in place.
 Select a node to see its recent recorded tool activity and changed file paths
 when Codex history contains file-change records. Graph pan, zoom and selection
 are preserved during refreshes of the same session.
+
+### Rollback
+
+Close Agent Desktop and its optional Codex terminal, then run
+`python3 desktop/install.py --uninstall` and `hyprctl reload`. This stops the
+managed crash watcher and removes this integration's links and binding block.
+It preserves unrelated user configuration and existing agent instructions.
+The initial Git commit also records the desktop configuration baseline.
