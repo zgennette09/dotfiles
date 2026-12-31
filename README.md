@@ -102,3 +102,29 @@ open the original conversation via its Codex deep link. Exact pending approval
 or input status requires the server that actually owns the turn.
 
 Transport and status mapping regression tests: `python3 -B -m unittest discover -s tests`.
+
+### Codex Desktop on the shared daemon
+
+Desktop build 26.1218.102019 contains a local-daemon launch switch, but it falls
+back to its private stdio server when Desktop supplies its configuration
+overrides (including native app tools). The supported Desktop SSH connection
+offers a way to use the same PC as a remote execution host without switching
+to the terminal. It does not migrate existing Desktop-local chats.
+
+On this host, the existing SSH service is already enabled. From the repository:
+
+- `python3 desktop/desktop_connection.py install` creates a dedicated loopback
+  SSH identity and pins the existing local server host key. The authorization
+  accepts connections from 127.0.0.1 only. No server settings are changed.
+- `python3 desktop/desktop_connection.py open` opens the Desktop connection
+  setup for the `agent-desktop-local` alias. Connect and select a project folder
+  on the same machine (for example this repository) in the Desktop interface.
+- `python3 desktop/desktop_connection.py verify` checks the SSH connection
+  against the running shared Codex daemon.
+- `python3 desktop/desktop_connection.py uninstall` removes the dedicated
+  SSH authorization, key, pinned host file and managed SSH configuration.
+  Remove the host entry from Desktop settings if you added it.
+
+The SSH key is generated locally under `~/.ssh`, never stored in Git. Existing
+local Desktop conversations remain on their original private server. Desktop
+remote projects may have different local-app tool availability.
